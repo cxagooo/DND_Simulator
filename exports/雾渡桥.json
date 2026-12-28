@@ -1,0 +1,73 @@
+{
+  "edits": {
+    "breaks": [],
+    "felled": [],
+    "holes": [],
+    "stacks": [
+      {
+        "items": [
+          "crate"
+        ],
+        "x": -6,
+        "z": 1
+      },
+      {
+        "items": [
+          "crate",
+          "crate"
+        ],
+        "x": 6,
+        "z": 1
+      }
+    ]
+  },
+  "gate_open": true,
+  "gate_side": "east",
+  "height": 4.57200000000000006,
+  "name": "雾渡桥",
+  "seed": 42.0,
+  "source_text": "雾渡桥\n一座石桥横跨河流，连接东西两岸。桥长 80 英尺，宽 16 英尺。\n桥面高出下层木栈道 15 英尺。东西两岸各有石阶下到桥下，木栈道完好。\n东桥头有一道闸门，闸门敞开。岗亭就在闸门旁。\n",
+  "sources": {
+    "gate_open": {
+      "evidence": [
+        "闸门敞开"
+      ],
+      "kind": "text"
+    },
+    "gate_side": {
+      "evidence": [
+        "东桥头有一道闸门"
+      ],
+      "kind": "text"
+    },
+    "height": {
+      "evidence": [
+        "桥面高出下层木栈道15英尺"
+      ],
+      "kind": "text"
+    },
+    "span": {
+      "evidence": [
+        "桥长80英尺"
+      ],
+      "kind": "text"
+    },
+    "walkway_intact": {
+      "evidence": [
+        "木栈道完好"
+      ],
+      "kind": "text"
+    },
+    "width": {
+      "evidence": [
+        "宽16英尺"
+      ],
+      "kind": "text"
+    }
+  },
+  "span": 24.3840000000000003,
+  "unit": "m",
+  "version": 1.0,
+  "walkway_intact": true,
+  "width": 4.87680000000000025
+}

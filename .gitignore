@@ -1,0 +1,11 @@
+.tools/
+.godot/
+__pycache__/
+*.pyc
+.env
+.local/
+
+# User-generated map snapshots may contain private source text.
+exports/*
+!exports/雾渡桥.glb
+!exports/雾渡桥.json

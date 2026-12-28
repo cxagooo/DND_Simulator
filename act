@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""给正在运行的赤帆港发出一条指令，或用 ./act list 查看物件。"""
+
+import argparse
+import json
+import math
+from pathlib import Path
+import re
+import sys
+import tempfile
+import time
+import uuid
+
+
+PORT = Path(__file__).resolve().parent / ".local" / "harbor"
+MODES = {
+    "fire": "火球 火球术 火焰",
+    "ice": "冰 冰冻 冰冻术 寒冰 冰封",
+    "water": "水 水球 泼水 水流 灭火 造水术",
+    "bolt": "闪电 闪电术 雷击 落雷 电击",
+    "gust": "阵风 造风术 风暴 狂风",
+    "fog": "云雾术 云雾 起雾 造雾",
+    "ungear": "卸装 卸甲 扒下外衣",
+    "ignite": "点燃 引燃 点火 放火",
+    "push": "推 推开 推动 冲击 击退",
+    "cut": "切 割断 切断 砍断 砍 斩断",
+    "hit": "打 砸 攻击 重击 敲击",
+    "break": "打碎 击碎 摧毁 破坏",
+    "drop": "放手 松开 丢下 松绑 掉落",
+    "throw": "扔 抛 掷 投掷 扔出",
+    "place": "放 放置 搬 搬运 移动",
+    "dig": "挖 挖坑 开挖",
+    "fill": "填 填坑 填平 回填",
+    "go": "走 去 走到 移至 前往",
+    "jump": "跳 跳上 跳到 跃上",
+    "climb": "爬 爬上 攀爬 登上",
+    "descend": "下树 爬下 爬下来 爬下去",
+    "pluck": "掰下 掰下来 折下 折断 摘下",
+    "pickup": "捡起 捡起来 拾起 拿起",
+    "nose": "插鼻孔 轻触鼻孔",
+    "lob": "抛投 抛向 扔向 掷向",
+    "face": "朝向 转向 面向",
+    "view": "查看 看 镜头 聚焦",
+    "detail": "特写 近景",
+    "snap": "截图 拍照 快照",
+    "home": "复位 回正 全景",
+    "list": "列表 清单 物件 查看物件",
+}
+OBJECTS = {
+    "hero": "我 自己 玩家 主角 游侠 英雄",
+    "watch": "卫兵 守卫 警卫 哨兵",
+    "watch_gear": "守卫装备 守卫的装备 卫兵装备 守卫的衣服",
+    "tree": "树 岸边的树 树干",
+    "perch": "树杈 树叉 横枝",
+    "branch": "树枝 枝条 短枝",
+    "sailor": "水手 船员 火把手",
+    "hull": "船 船身 船体 帆船 海盗船 赤帆船",
+    "mast": "桅杆 主桅 主桅杆 船桅", "sail": "帆 红帆 船帆 主帆",
+    "stern": "艉楼 船尾 尾楼", "helm": "舵 船舵 舵轮", "windlass": "绞盘 绞车",
+    "ship_crate": "船箱 船上木箱 甲板木箱", "ship_barrel": "船上木桶 甲板木桶 船上酒桶",
+    "ship_chest": "宝箱 宝藏箱 船上宝箱 甲板宝箱",
+    "lighthouse": "灯塔 塔身", "beacon": "塔灯 灯室 灯塔顶 灯塔灯室",
+    "warehouse": "仓库 货仓", "warehouse_roof": "仓顶 仓库屋顶 屋顶",
+    "warehouse_door": "仓门 仓库门 大门",
+    "crane": "吊车 起重机 吊机", "boom": "吊臂 起重臂",
+    "rope": "绳 绳子 吊绳 缆绳", "cargo": "货物 吊货 吊箱 吊着的货物 货箱",
+    "stall": "摊位 摊子 货摊 市集", "awning": "棚布 遮阳篷 雨棚 棚顶",
+    "produce": "果蔬 水果 蔬菜", "gangway": "舷梯 跳板 登船板",
+    "barrel": "桶 木桶 酒桶 木桶1 酒桶1", "barrel2": "木桶2 酒桶2",
+    "crate1": "箱子 木箱", "lamp1": "路灯 灯柱", "fence0": "围栏 栅栏",
+    "pier1": "码头入口", "pier3": "木栈桥 码头 栈桥 码头中段", "pier5": "码头尽头",
+}
+MODE = {alias: key for key, words in MODES.items() for alias in words.split()}
+IDS = {alias: key for key, words in OBJECTS.items() for alias in words.split()}
+
+
+def object_id(name):
+    name = name.strip()
+    if name.isascii():
+        return name
+    name = name.translate(str.maketrans("一二三四五六七八九", "123456789"))
+    for noun, prefix in (("木箱|货箱|箱子", "crate"), ("路灯|灯柱", "lamp"),
+                         ("码头|栈桥|木栈桥", "pier"), ("围栏|栅栏", "fence"),
+                         ("酒桶|木桶", "barrel")):
+        match = re.fullmatch(rf"(?:{noun})(\d+)(?:段|节|号)?|第?(\d+)(?:段|节|号|个)?(?:{noun})", name)
+        if match:
+            index = int(match[1] or match[2])
+            if prefix == "barrel" and index == 1:
+                return "barrel"
+            return prefix + str(index - 1 if prefix == "fence" else index)
+    return IDS.get(name, name)
+
+
+def number(value):
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError
+    return value
+
+
+def target(value):
+    value = value.strip().replace("，", ",")
+    if "," not in value:
+        if not value:
+            raise ValueError("目标不可为空")
+        return object_id(value)
+    try:
+        coords = list(map(number, value.split(",")))
+        if len(coords) == 2:
+            x, z = coords
+            pier = -1 <= x <= 6.25 and 0 <= z <= 2.6
+            gangway = 5.67 <= x <= 6.41 and .41 <= z <= 2.19
+            coords = [x, 0.0 if x <= -1 or pier or gangway else -1.0, z]
+        if len(coords) != 3 or max(map(abs, coords)) > 90:
+            raise ValueError
+    except ValueError:
+        raise ValueError("坐标请使用 x,z 或 x,y,z，各分量范围为 -90 至 90") from None
+    return coords
+
+
+def read_object(path):
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        return obj if isinstance(obj, dict) else {}
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def inventory():
+    items = read_object(PORT / "inventory.json")
+    if not items:
+        raise SystemExit("未找到物件清单，请先启动赤帆港。")
+    for name, item in sorted(items.items()):
+        if not isinstance(item, dict):
+            continue
+        coords = ",".join(f"{x:.2f}" for x in item.get("at", []))
+        state = " ".join(flag for flag in ("gone", "fire", "cold") if item.get(flag))
+        print(f"{name:18} {item.get('kind', ''):8} ({coords}) HP {item.get('hp', '?')} {state}".rstrip())
+
+
+def publish(command):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=PORT, delete=False) as f:
+        pending = Path(f.name)
+        json.dump(command, f, ensure_ascii=False, allow_nan=False)
+    try:
+        pending.replace(PORT / "command.json")
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def stamp(path):
+    try:
+        s = path.stat()
+        return (s.st_mtime_ns, s.st_ino, s.st_size) if s.st_size else None
+    except FileNotFoundError:
+        return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+        epilog="目标和落点均接受物件 ID、中文别名或 x,z / x,y,z。动作包括 " + " ".join(MODES))
+    parser.add_argument("mode", metavar="MODE")
+    parser.add_argument("target", metavar="TARGET", nargs="?")
+    parser.add_argument("to", metavar="TO", nargs="?")
+    parser.add_argument("--actor", default="hero")
+    parser.add_argument("--power", type=number)
+    parser.add_argument("--photo", action="store_true", help="确认后等待新截图")
+    # A negative X coordinate would otherwise be read as a CLI option.
+    argv = [" " + s if re.match(r"^-[\d.].*[,，]", s) else s for s in sys.argv[1:]]
+    args = parser.parse_intermixed_args(argv)
+    mode = MODE.get(args.mode, args.mode)
+    if mode == "list":
+        return inventory()
+    if args.target is None and mode not in ("snap", "home", "descend"):
+        parser.error("请提供目标物件或坐标")
+    # The climbable surface of the shore tree is the bough.
+    if mode == "climb" and object_id(args.target) == "tree":
+        args.target = "perch"
+    if not PORT.is_dir():
+        parser.error("未找到港口通信目录，请先启动赤帆港")
+    command = {"key": uuid.uuid4().hex, "mode": mode, "actor": object_id(args.actor)}
+    try:
+        for field in ("target", "to"):
+            if getattr(args, field) is not None:
+                command[field] = target(getattr(args, field))
+    except ValueError as error:
+        parser.error(str(error))
+    if args.power is not None:
+        command["power"] = args.power
+    photo = PORT / "scene.png"
+    before = stamp(photo) if args.photo else None
+    command["sent"] = time.time()
+    publish(command)
+    until = time.monotonic() + 2.0
+    while time.monotonic() < until:
+        ack = read_object(PORT / "ack.json")
+        if ack.get("key") == command["key"]:
+            print(json.dumps(ack, ensure_ascii=False), flush=True)
+            if ack.get("result") != "ok":
+                raise SystemExit(1)
+            break
+        time.sleep(.025)
+    else:
+        raise SystemExit(f"等待确认超时，执行结果未知。请先核对现场，避免重复操作。key={command['key']}")
+    if args.photo:
+        until = time.monotonic() + 4.0
+        while time.monotonic() < until:
+            current = stamp(photo)
+            if current and current != before:
+                print(photo)
+                return
+            time.sleep(.025)
+        raise SystemExit("指令已收到回执，但等待更新截图超时。")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except OSError as error:
+        raise SystemExit(f"港口通信失败：{error}") from None
