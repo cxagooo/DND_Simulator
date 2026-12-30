@@ -16,6 +16,7 @@ import time
 from .records import publish, transcript
 from .director import validate_world
 from .game import Game
+from .streaming import Speech
 from .primitives import RuleError, require, integer, ident, notation, parse_roll, string
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -51,6 +52,7 @@ class Table:
         self.dice=dice
         self.narrate=False
         self.activity=None
+        self.speech=Speech()
         self.rendering=None
 
     @contextmanager
@@ -197,11 +199,28 @@ class Table:
                 self._commit(db,g,pid,"_start",dict(join=pid))
             return g.view(pid)
 
-    def view(self,token,since=None):
+    def view(self,token,since=None,*,watch=None):
+        if isinstance(watch,str) and since is not None:
+            with self.db() as db:
+                pid=self.authenticate(db,token)
+                same=since==db.execute("SELECT rev FROM snapshot").fetchone()[0]
+            if same:
+                self.speech.wait(pid,watch)
         with self.db() as db:
             pid=self.authenticate(db,token)
             rev=db.execute("SELECT rev FROM snapshot").fetchone()[0]
-            result={"rev":rev} if since==rev else self._game(db).view(pid)
+            line=self.speech.current(pid) if isinstance(watch,str) else None
+            g=self._game(db) if since!=rev or line else None
+            result={"rev":rev} if since==rev else g.view(pid)
+            if isinstance(watch,str):
+                result["watch"]=""
+            if line:
+                qid,base,_,text,cursor=line
+                q=next((q for q in g.s["inbox"] if q["id"]==qid),None)
+                if (q and q["state"]=="open" and not q.get("handoff") and
+                        g.s.get("world_rev",rev)<=base<=rev and
+                        (pid==q["actor"] or pid in q.get("audience",[]))):
+                    result.update(watch=cursor,stream=text)
             activity=self.activity
             if activity and activity[0]==pid:
                 result["activity"]=activity[1]
@@ -413,6 +432,17 @@ class Table:
             self._commit(db,g,pid,secrets.token_hex(10),dict(retry=q["id"]),queue_only=True)
             return g.view(pid)
 
+    @staticmethod
+    def apply_reply(g,reply,ops):
+        g.reply(reply["id"],reply.get("text",""),ops,reply.get("to"),reply.get("approve",False))
+        if reply.get("visuals"):
+            require(all(row.get("op") in ("visual","design") for row in reply["visuals"]),
+                    "已结算的行动只能补充装饰层")
+            g.apply_ops(reply["visuals"])
+        if reply.get("pages"):
+            require(all(row.get("op")=="page" for row in reply["pages"]),"只允许补写笔记")
+            g.apply_ops(reply["pages"])
+
     def direct(self,ops=None,*,reply=None,actor=None,rev=None,uid=None,allow_speech=False):
         uid=uid or secrets.token_hex(10)
         action=dict(reply=reply,ops=ops,actor=actor)
@@ -424,14 +454,7 @@ class Table:
             g=self._game(db)
             self._check_revision(g,rev,allow_speech)
             if reply:
-                g.reply(reply["id"],reply.get("text",""),ops,reply.get("to"),reply.get("approve",False))
-                if reply.get("visuals"):
-                    require(all(row.get("op") in ("visual","design") for row in reply["visuals"]),
-                            "已结算的行动只能补充装饰层")
-                    g.apply_ops(reply["visuals"])
-                if reply.get("pages"):
-                    require(all(row.get("op")=="page" for row in reply["pages"]),"只允许补写笔记")
-                    g.apply_ops(reply["pages"])
+                self.apply_reply(g,reply,ops)
             else:
                 g.apply_ops(ops,g.player(actor) if actor else None)
             answer=self._commit(db,g,"gm",uid,action)

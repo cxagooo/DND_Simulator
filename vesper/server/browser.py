@@ -19,7 +19,7 @@ from .store import ROOT
 
 WEB=ROOT/"web"
 # This is a fixed list. No URL segment is used to construct a path on disk.
-SOURCES={p:WEB/p for p in ("index.html","style.css","app.js","net.js","dictation.js","drafts.js","world.js",
+SOURCES={p:WEB/p for p in ("index.html","style.css","app.js","net.js","dictation.js","agents.js","drafts.js","world.js",
          "miniatures.js","board.js","dice.js","icons.js","hud.js","dialogs.js","lobby.js","map.js","mark.svg",
          "vendor/three.module.js","vendor/three.LICENSE")}
 SOURCES.update({"art/"+p+".png":ROOT/"client"/"art"/(p+".png") for p in ("ancestor","family","rug","faces")})

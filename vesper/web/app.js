@@ -37,6 +37,7 @@ class Tabletop {
     this.world.onFrame=()=>this.positionLabels();
     this.world.onCamera=yaw=>{const north=$('north');if(north)north.style.transform='rotate('+(-yaw)+'rad)';};
     this.link.update=v=>this.update(v);
+    this.link.preview=hud.preview;
     this.link.status=()=>hud.status(this.link);
     this.link.error=msg=>this.toast(msg);
     this.link.received=previous=>{
@@ -56,12 +57,6 @@ class Tabletop {
       $('mic').innerHTML=icon('mic',20);
       $('mic').onclick=()=>this.toast('语音输入尚未加载，请重启桌主程序再刷新页面。');
     });
-    $('effort').onchange=async({target})=>{
-      target.disabled=true;
-      try{this.link.effort=(await this.link.read('/effort',{effort:target.value})).effort;}
-      catch(error){this.toast(error.message);}
-      finally{target.disabled=false;hud.status(this.link);}
-    };
     document.addEventListener('click',event=>{
       const button=event.target.closest('[data-act]');
       if(!button||button.disabled)return;

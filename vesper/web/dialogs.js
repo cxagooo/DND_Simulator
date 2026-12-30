@@ -61,7 +61,7 @@ function switcher(ui){
     '<p class="muted">切换时收起各席草稿和行囊。不同设备请使用各自的席位码。</p>'+
     (ui.host?'<footer>'+btn('invite','生成独立席位码','teal')+'</footer><div id="invite"></div>':'<p>请向桌主索取独立席位码。</p>');
 }
-const titles={sheet:'人物卡',map:'平面图',routes:'走过的路',more:'其他动作',bag:'行囊',give:'交给队友',administer:'给队友喂药',rest:'扎营休息',help:'桌面操作',journal:'完整团志',switch:'同伴与席位'};
+const titles={agents:'Agent · 推理与调用',sheet:'人物卡',map:'平面图',routes:'走过的路',more:'其他动作',bag:'行囊',give:'交给队友',administer:'给队友喂药',rest:'扎营休息',help:'桌面操作',journal:'完整团志',switch:'同伴与席位'};
 export class Dialogs {
   kind='';
   sequence=0;
@@ -100,6 +100,7 @@ export class Dialogs {
     const content={
       map:()=>plan(v),routes:()=>routes(v,id),sheet:()=>sheet(v.me),bag:()=>bag(v,id),
       more:()=>abilities(v.me),give:()=>giver(ui,id,false),administer:()=>giver(ui,id,true),
+      agents:()=>'<section id="agent-desk">正在读取…</section>',
       help,switch:()=>switcher(ui),
       rest:()=>'<p>需要全员同意。明火、战斗或待决行动会阻止休息。</p><div class="cards">'+card('camp','短休 · 1 小时','伤者使用一颗可用生命骰，恢复回气。','','short')+card('camp','长休 · 8 小时','恢复生命、上限与法术资源，每日一次。','','long')+'</div>',
       journal:()=>'<div id="book" aria-label="完整团志">正在翻阅…</div>',
@@ -108,6 +109,11 @@ export class Dialogs {
     this.panel.innerHTML='<header>'+icon(k,23)+'<h2>'+esc(titles[k])+'</h2>'+tool('exit','关闭')+'</header><section class="modal-body">'+content+'</section>';
     this.panel.showModal();
     this.panel.querySelector('.place-list,.itinerary')?.scrollTo(left,top);
+    if(k==='agents'){
+      const root=$('agent-desk');
+      import('./agents.js').then(({openAgents})=>{if(root.isConnected)openAgents(ui,root);})
+        .catch(()=>{root.textContent='无法加载 Agent 面板，请重启桌主程序并刷新页面。';});
+    }
     if(k==='journal')this.history(this.sequence);
     return true;
   }

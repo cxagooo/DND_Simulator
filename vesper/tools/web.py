@@ -65,12 +65,16 @@ def example(path,start,draws):
     host=Host(table,bridge="codex")
     host.dictation.transcribe=fake_dictation
     host.local_seats=tokens[:2]
-    host.worker=SimpleNamespace(dm_effort="xhigh")
+    from server.agent_calls import AgentDesk
+    host.worker=SimpleNamespace(agents=AgentDesk(table,"xhigh"))
     url="http://127.0.0.1:"+str(host.server_port)+"/"
     Thread(target=host.serve_forever,daemon=True).start()
     finish=serve(table,decide,interrupt_once="我原地等一等。")
     try:
-        yield table,dict(url=url,authed=url+"#"+urlencode({"seat":tokens[:2]},doseq=True),guest=tokens[2])
+        with host.worker.agents.call(SimpleNamespace(),"route","demo") as audit:
+            audit("turn/start",dict(input=[dict(text="隐藏的调用原文 <raw>")]))
+            audit("item/agentMessage/delta",dict(itemId="test",delta="进行中的原始输出"))
+            yield table,dict(url=url,authed=url+"#"+urlencode({"seat":tokens[:2]},doseq=True),guest=tokens[2])
     finally:
         host.shutdown()
         host.server_close()

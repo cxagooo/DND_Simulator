@@ -29,7 +29,16 @@ def serve(table,decide,*,interrupt_once=None):
                             table.handoff(q["id"],"timeout")
                             interrupted=True
                             continue
-                        dispatch(table,q["id"],answer)
+                        if interrupt_once and q["text"]==interrupt_once:
+                            # Hold two prefixes long enough to observe them on the real clients.
+                            text,_=decide(q["actor"],q["text"])
+                            for prefix in (text[:2],text[:4]):
+                                table.speech.show(q["id"],table.state()["rev"],[q["actor"]],prefix)
+                                stop.wait(.55)
+                        try:
+                            dispatch(table,q["id"],answer)
+                        finally:
+                            table.speech.clear(q["id"])
                     except Exception as ex:
                         failures.append(ex)
                         print("DM fixture failed",repr(ex),flush=True)

@@ -3,7 +3,7 @@ extends Panel
 const T=preload("res://ui/theme.gd")
 const Icon=preload("res://ui/glyph.gd")
 const WIDTH=371
-const EFFORTS=["low","medium","high","xhigh"]
+const AgentDesk=preload("res://ui/agents.gd")
 const INTERRUPTIONS={
     "protocol":"请核对 Codex 版本", "no_reply":"尚未提交答复",
     "ruling":"旧宣告未处理", "timeout":"Codex 超时", "network":"Codex 连接中断",
@@ -21,13 +21,16 @@ var lines
 var editor:TextEdit
 var compose
 var count
-var effort=OptionButton.new()
+var agents
 var source=OptionButton.new()
 var voice=preload("res://ui/dictation.gd").new()
 var mic
 var mic_icon
 var send_btn
 var last_seq=-1
+var live_row
+var live_body
+var saved_height=0.
 var previous_text=null
 var generated=""
 var drafts={}
@@ -42,29 +45,25 @@ func setup(owner_ui,net):
     Icon.add(book,"book",3,9,23,T.GOLD,1.29)
     lamp=T.rect(self,104,30,6,6,T.QUIET)
     banner=T.label(self,"正在连接",116,15,62,35,13,T.MUTED)
-    for level in ["低","中","高","极高"]:
-        effort.add_item("推理 "+level)
     source.add_item("Whisper")
     source.add_item("Codex")
-    for choice in [effort,source]:
-        T.paint_button(choice)
-        choice.fit_to_longest_item=false
-        choice.clip_text=true
-        for state in ["normal","hover","pressed","disabled"]:
-            var box=choice.get_theme_stylebox(state)
-            box.content_margin_left=5
-            box.content_margin_right=3
-        choice.add_theme_font_override("font",T.font())
-        choice.add_theme_font_size_override("font_size",13)
-        choice.get_popup().add_theme_font_override("font",T.font())
-    source.tooltip_text="语音输入来源 · Whisper 在桌主机转写，Codex 将录音发给 OpenAI"
-    effort.tooltip_text="主持推理强度，下一轮生效"
-    effort.item_selected.connect(func(i):client.set_effort(EFFORTS[i]))
-    T.put(effort,self,176,18,86,29)
+    T.paint_button(source)
+    source.fit_to_longest_item=false
+    source.clip_text=true
+    for state in ["normal","hover","pressed","disabled"]:
+        var box=source.get_theme_stylebox(state)
+        box.content_margin_left=5
+        box.content_margin_right=3
+    source.add_theme_font_override("font",T.font())
+    source.add_theme_font_size_override("font_size",13)
+    source.get_popup().add_theme_font_override("font",T.font())
+    source.tooltip_text="语音输入来源 · Whisper 在桌主机转写，Codex 将录音发给 OpenAI，桌主可查看录音和转写，停服后清除"
+    agents=T.button(self,"Agent",176,18,86,29,func():AgentDesk.new().setup(host,client),"flat",14,"推理等级与调用原文")
     T.put(source,self,269,18,86,29)
     T.rect(self,18,62,WIDTH-36,1,T.EDGE)
     scroller=T.scroll(self,14,77,WIDTH-30,360)
     lines=T.group(scroller)
+    client.speech_changed.connect(show_speech)
     lines.custom_minimum_size.x=WIDTH-40
     compose=T.panel(self,13,0,WIDTH-26,156,T.DARK,"65553f",7)
     editor=TextEdit.new()
@@ -112,6 +111,8 @@ func leave_seat():
     drafts[host.seat]=[editor.text,generated]
     clear_editor()
     T.clear(lines)
+    live_row=null
+    live_body=null
     last_seq=-1
 
 func can_retry():
@@ -133,11 +134,7 @@ func update_status():
     mic_icon.ink=Color(T.RED if voice.active else T.GOLD)
     mic_icon.queue_redraw()
     mic.text="…" if voice.working else ""
-    effort.visible=not joining and client.effort!=null
-    if effort.visible:
-        effort.select(EFFORTS.find(client.effort))
-        if effort.selected==-1:
-            effort.text="推理 默认"
+    agents.visible=not joining and client.agents
     banner.text="入桌" if joining else ("等待重连" if not active else ("本地主持" if manual else ("主持中断" if stalled else "Codex")))
     send_btn.text="加入" if joining else ("重试" if can_retry() else "发送")
     send_btn.tooltip_text="让 Codex 继续原发言，保留已结算的结果" if can_retry() else "Enter 发送"
@@ -150,7 +147,7 @@ func update_status():
     if pending:
         count.text=("等待桌主接手" if stalled else "等待 DM 回复")+"  ·  %d 条"%waiting
         if not stalled and not manual:
-            count.text={"thinking":"DM 正在考虑你的行动","reading":"DM 正在查阅资料","ruling":"DM 正在裁定","designing":"引擎 Agent 正在制作效果","narrating":"DM 正在叙述结果"}.get(client.activity,count.text)
+            count.text={"routing":"正在判断行动","roleplay":"角色正在回应","thinking":"DM 正在考虑你的行动","reading":"DM 正在查阅资料","ruling":"DM 正在裁定","designing":"引擎 Agent 正在制作效果","narrating":"DM 正在叙述结果"}.get(client.activity,count.text)
     if stalled and not manual:
         var info=host.state.get("interruption",{})
         count.text=INTERRUPTIONS.get(info.get("reason","manual"),"等待桌主接手")
@@ -178,6 +175,8 @@ func update_view(fresh=false):
     var bar=scroller.get_v_scroll_bar()
     var bottom=bar.max_value-bar.page-bar.value<49.
     T.clear(lines)
+    live_row=null
+    live_body=null
     var w=WIDTH-51
     var y=5.
     for ev in rows:
@@ -188,8 +187,32 @@ func update_view(fresh=false):
         y+=32
         var body=T.flow(lines,ev.text,7,y,w-2,17,T.AQUA if player else T.LIGHT,5)
         y+=body.size.y+24
-    lines.custom_minimum_size=Vector2(WIDTH-40,y+5)
+    saved_height=y+5
+    lines.custom_minimum_size=Vector2(WIDTH-40,saved_height)
     if bottom or fresh:
+        call_deferred("follow")
+
+func show_speech(text:String):
+    if not text:
+        if live_row:
+            live_row.queue_free()
+            live_row=null
+            live_body=null
+            lines.custom_minimum_size.y=saved_height
+        return
+    var bar=scroller.get_v_scroll_bar()
+    var bottom=bar.max_value-bar.page-bar.value<49.
+    if not live_row:
+        live_row=T.group(lines,0,saved_height-5,WIDTH-51,0)
+        Icon.add(live_row,"crest",5,2,20,T.GOLD)
+        T.label(live_row,"DM",35,0,120,26,15,T.GOLD,true)
+        live_body=T.flow(live_row,"",7,32,WIDTH-53,17,T.LIGHT,5)
+    if live_body.text==text:
+        return
+    live_body.text=text
+    live_body.size.y=live_body.get_minimum_size().y
+    lines.custom_minimum_size.y=saved_height+live_body.size.y+56
+    if bottom:
         call_deferred("follow")
 
 func speaker(row):

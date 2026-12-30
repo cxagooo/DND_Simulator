@@ -12,10 +12,8 @@ export function status(link){
   $('dictation').querySelector('[value=codex]').disabled=manual;
   const pending=v.waiting>0;
   const retry=link.online&&!manual&&!link.legacyDM&&reason.retry&&!$('message').value.trim();
-  const effort=$('effort');
-  effort.hidden=link.effort==null;
-  if(!effort.hidden&&!effort.disabled)effort.value=link.effort;
-  const label=!link.online?'等待重连':manual?'本地主持':link.legacyDM?'旧版主持':v.handoff?'主持中断':effort.hidden?'Codex 主持':'Codex';
+  $('agents').hidden=!link.agents;
+  const label=!link.online?'等待重连':manual?'本地主持':link.legacyDM?'旧版主持':v.handoff?'主持中断':!link.agents?'Codex 主持':'Codex';
   $('status').textContent=label;
   $('status').className=!link.online||link.legacyDM||v.handoff&&!manual?'interrupted':'';
   $('send').textContent=link.pending?'核对中':retry?'重试':'发送';
@@ -24,7 +22,7 @@ export function status(link){
   let note='Shift 追加 · Ctrl 直发';
   if(!pending&&link.activity==='designing')note='新外观制作中 · 可继续行动';
   if(pending)note=(v.handoff?'等待桌主接手':'等待 DM 回复')+' · '+v.waiting+' 条';
-  if(pending&&!manual&&!v.handoff)note=({thinking:'DM 正在考虑你的行动',reading:'DM 正在查阅资料',ruling:'DM 正在裁定',designing:'引擎 Agent 正在制作效果',narrating:'DM 正在叙述结果'})[link.activity]||note;
+  if(pending&&!manual&&!v.handoff)note=({routing:'正在判断行动',roleplay:'角色正在回应',thinking:'DM 正在考虑你的行动',reading:'DM 正在查阅资料',ruling:'DM 正在裁定',designing:'引擎 Agent 正在制作效果',narrating:'DM 正在叙述结果'})[link.activity]||note;
   if(!manual&&v.handoff){
     note=interruptions[reason.reason]||'等待桌主接手';
     if(reason.retry)note+=(reason.narration?' · 结果已存':'')+(retry?' · 点重试继续':' · 留空可重试');
@@ -41,6 +39,20 @@ export function journal(v,initial=false) {
   if(!initial&&String(last)===dock.dataset.n)return;
   dock.dataset.n=last;
   dock.innerHTML=v.dialogue.map(line).join('');
+  if(follow)dock.scrollTop=dock.scrollHeight;
+}
+export function preview(text){
+  const dock=$('lines');
+  let row=dock.querySelector('.streaming');
+  if(!text){row?.remove();return;}
+  const follow=dock.scrollHeight-dock.clientHeight-dock.scrollTop<58;
+  if(!row){
+    dock.insertAdjacentHTML('beforeend',line({speaker:'dm',text:'',n:-1}));
+    row=dock.lastElementChild;
+    row.classList.add('streaming');
+  }
+  const body=row.querySelector('p');
+  if(body.textContent!==text)body.textContent=text;
   if(follow)dock.scrollTop=dock.scrollHeight;
 }
 function party(v) {

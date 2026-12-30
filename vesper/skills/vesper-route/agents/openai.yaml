@@ -1,0 +1,4 @@
+interface:
+  display_name: "暮影桌 · 行动分流"
+  short_description: "解释玩家的最终宣告，分辨安全移动、即时对话和需要主持裁定的行动"
+  default_prompt: "用 $vesper-route 为当前团桌的玩家宣告选择处理者。"

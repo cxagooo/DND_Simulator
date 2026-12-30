@@ -40,7 +40,7 @@ def web_files():
         yield ROOT/key
     # The historical one-shot runner is used by source-only voice experiments.
     yield from (f for f in sorted((ROOT/"server").glob("*.py")) if f.name!="bridge.py")
-    for skill in ("vesper-dm","vesper-voice","vesper-engine"):
+    for skill in ("vesper-dm","vesper-voice","vesper-engine","vesper-route","vesper-roleplay","vesper-dictation"):
         folder=ROOT/"skills"/skill
         yield folder/"SKILL.md"
         yield folder/"agents"/"openai.yaml"

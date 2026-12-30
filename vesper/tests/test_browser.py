@@ -115,13 +115,26 @@ class WebHost(unittest.TestCase):
         self.host.local_seats=[self.seat]
         post(self.seat,"/effort",409,effort="low")
         self.host.bridge="codex"
-        self.host.worker=SimpleNamespace(dm_effort=None,client=SimpleNamespace(actual_effort="high"))
+        from server.agent_calls import AgentDesk
+        self.host.worker=SimpleNamespace(agents=AgentDesk(self.host.table,"high"))
         before=self.table.state()
         self.assertNotIn("effort",post(guest,"/view"))
         self.assertEqual(post(self.seat,"/view")["effort"],"high")
         post(self.seat,"/effort",effort="medium")
         post(guest,"/effort",409,effort="low")
         post(self.seat,"/effort",409,effort="typo")
+        post(self.seat,"/effort",409,role="fake",effort="low")
+        post(self.seat,"/effort",role="engine",effort="xhigh")
+        with self.host.worker.agents.call(SimpleNamespace(),"dm","private") as audit:
+            audit("agentMessage",dict(text="仅桌主能看到的原文"))
+        self.assertNotIn("agents",post(guest,"/view"))
+        post(guest,"/agents",409)
+        post(guest,"/agents/call",409,id=1)
+        summary=post(self.seat,"/agents")["data"]
+        self.assertEqual(summary["levels"]["engine"],"xhigh")
+        self.assertEqual(summary["levels"]["dm"],"medium")
+        self.assertNotIn("仅桌主能看到的原文",str(summary))
+        self.assertIn("仅桌主能看到的原文",str(post(self.seat,"/agents/call",id=1)))
         self.assertEqual(post(self.seat,"/view",since=before["rev"])["effort"],"medium")
         self.assertEqual(self.table.state(),before)
 

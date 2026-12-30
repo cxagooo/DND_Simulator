@@ -35,6 +35,8 @@ export class Link {
     const old=this.token;
     this.token=token;
     this.activity="";
+    this.watch="";
+    this.preview?.('');
     try {
       const res=await post('/join',{name,role},token);
       if(version!==this.version)return;
@@ -53,8 +55,8 @@ export class Link {
   updateHost(res){
     // Static JS can be newer than the Python process currently serving it.
     const legacy=res.bridge==='codex'&&!(res.dm_api>=1);
-    const changed=this.bridge!==res.bridge||this.legacyDM!==legacy||this.effort!==res.effort;
-    this.effort=res.effort;
+    const changed=this.bridge!==res.bridge||this.legacyDM!==legacy||this.agents!==res.agents;
+    this.agents=res.agents;
     this.bridge=res.bridge;this.legacyDM=legacy;
     return changed;
   }
@@ -72,21 +74,28 @@ export class Link {
     if(this.busy)return;
     if(this.pending)return this.sendPending();
     const ver=this.version;
+    let watching=false;
     try{
-      const res=await post('/view',{since:this.state?.rev??-1},this.token);
+      const res=await post('/view',{since:this.state?.rev??-1,watch:this.watch??''},this.token);
       if(ver!==this.version)return;
+      if(res.data.rev<this.state?.rev)return;
+      watching=typeof res.data.watch==='string';
+      this.watch=res.data.watch||'';
       const activity=res.data.activity||(res.data.rendering?'designing':'');
       const changed=this.updateHost(res)||!this.online||this.activity!==activity;
       this.activity=activity;
       this.online=true;
       this.accept(res.data);
+      this.preview?.(res.data.stream||'');
       if(changed)this.status?.();
     }catch(error){
       if(ver!==this.version)return;
+      this.watch='';
+      this.preview?.('');
       if(this.online){this.online=false;this.status?.();}
       if(!error.temporary)this.error?.(error.message);
     }finally{
-      if(ver===this.version)this.schedule(this.online?(document.hidden?2100:425):1600);
+      if(ver===this.version)this.schedule(this.online?(document.hidden?2100:watching?20:425):1600);
     }
   }
   submit(path,body,editor=null){

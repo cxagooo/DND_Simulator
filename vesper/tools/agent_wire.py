@@ -26,9 +26,15 @@ class Responses(BaseHTTPRequestHandler):
                 import zstandard as zstd
             raw=zstd.decompress(raw)
         data=json.loads(raw)
-        self.server.posts.append(data)
-        count=len(self.server.posts)
-        item=self.server.answer(count,data)
+        if "vesper-route" in str(data["input"]) and not data.get("tools"):
+            self.server.routes=getattr(self.server,"routes",[])+[data]
+            count=1000+len(self.server.routes)
+            item=done(count)
+            item["content"][0]["text"]=json.dumps(dict(route="dm",at=[],target="",reason="主持处理"))
+        else:
+            self.server.posts.append(data)
+            count=len(self.server.posts)
+            item=self.server.answer(count,data)
         rid=f"resp_{count}"
         def event(kind,**fields):
             return "event: "+kind+"\ndata: "+json.dumps(dict(type=kind,**fields))+"\n\n"
@@ -159,6 +165,13 @@ def campaign():
             assert t.setting("host")["status"]=="ready",(len(server.posts),t.setting("host").get("reason"))
         server.shutdown()
         assert len(server.posts)==11,len(server.posts)
+        assert len(server.routes)==2 and server.routes[0]["reasoning"]["effort"]=="low"
+        calls=w.agents.overview()["calls"]
+        assert [(c["role"],c["status"]) for c in calls]==[(r,"done") for r in ["dm","route","engine","dm","route"]],calls
+        raw=w.agents.detail(calls[0]["id"])
+        assert raw["previous"]==calls[3]["id"]
+        assert {"item/tool/call","tool/result","agentMessage","turn/start","thread/resume"}<={e["kind"] for e in raw["events"]}
+        assert "你答应过黄昏前送回去。" in str(raw["events"])
         first,smith,last=server.posts[0],server.posts[5],server.posts[-1]
         assert "vesper-dm" in str(first) and "vesper-voice" in str(first) and "dnd-dm" in str(first)
         assert "suit0" in str(first) and "试穿本团的银甲" in str(first)

@@ -71,6 +71,11 @@ class Codex:
         self.thread_id=None
         self.counter=0
         self.tmp=None
+        self.audit=None
+
+    def record(self,kind,data):
+        if self.audit:
+            self.audit(kind,data)
 
     def start(self):
         self.tmp=tempfile.TemporaryDirectory(prefix="vesper-agent-")
@@ -157,6 +162,8 @@ class Codex:
 
     def request(self,method,params,timeout=40):
         self.counter+=1
+        if method in ("thread/start","thread/resume","turn/start"):
+            self.record(method,params)
         self.write(dict(method=method,id=self.counter,params=params))
         end=time.monotonic()+timeout
         while True:
@@ -203,22 +210,46 @@ class Codex:
             raise AgentError("protocol","thread")
         return self.thread_id
 
-    def turn(self,text,callback,*,timeout=300,extra=()):
+    def turn(self,text,callback,*,timeout=300,extra=(),schema=None,on_text=None):
         params=dict(threadId=self.thread_id,input=[text_item(text),*extra],environments=[])
+        if schema is not None:
+            params["outputSchema"]=schema
         if self.effort:
             params["effort"]=self.effort
+        self.record("session",dict(threadId=self.thread_id,model=self.actual_model))
         turn=self.request("turn/start",params)["turn"]["id"]
         end=time.monotonic()+timeout
         seen={}
+        final=""
+        active=None
+        partial=""
         while True:
             msg=self.receive(end,"turn")
             method=msg.get("method")
             args=msg.get("params",{})
+            if args.get("threadId")==self.thread_id and args.get("turnId")==turn:
+                if method=="item/started" and args["item"].get("type")=="agentMessage":
+                    item=args["item"]
+                    active=item["id"] if item.get("phase")=="final_answer" else None
+                    partial=""
+                elif method=="item/agentMessage/delta":
+                    self.record(method,args)
+                    if active and args["itemId"]==active and on_text:
+                        partial+=args["delta"]
+                        on_text(partial)
+                    continue
+                elif method=="item/completed" and args["item"].get("type")=="agentMessage":
+                    item=args["item"]
+                    self.record("agentMessage",item)
+                    if item.get("phase") in (None,"final_answer"):
+                        final=item["text"]
+                    active=None
             if "id" in msg and method:
                 if method!="item/tool/call" or args.get("threadId")!=self.thread_id or args.get("turnId")!=turn:
                     self.deny(msg)
                     continue
                 call_id=args["callId"]
+                self.record("item/tool/call",args)
                 if call_id not in seen:
                     begin=time.monotonic()
                     try:
@@ -230,6 +261,7 @@ class Codex:
                     # A nested engine design or image capture has its own timeout.
                     end+=time.monotonic()-begin
                     seen[call_id]=response
+                self.record("tool/result",dict(callId=call_id,result=seen[call_id]))
                 self.write(dict(id=msg["id"],result=seen[call_id]))
                 continue
             if method!="turn/completed" or args.get("threadId")!=self.thread_id:
@@ -237,8 +269,7 @@ class Codex:
             result=args["turn"]
             if result["id"]!=turn:
                 continue
+            self.record("turn/completed",dict(id=turn,status=result["status"]))
             if result["status"]!="completed":
                 raise classify(result.get("error") or result["status"],"turn/completed")
-            # Only explicit, audience-checked replies reach the journal. Never
-            # post commentary, internal tool outputs or final summaries.
-            return
+            return final

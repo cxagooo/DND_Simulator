@@ -8,7 +8,12 @@
 
 ## 处理宣告
 
-- 玩家可在推理旁选 Whisper 或 Codex，按住麦克风或 F8 录入。松开追加草稿，Ctrl 直发，Shift 优先追加，Esc 取消。`POST /transcribe/whisper` 与 `POST /transcribe/codex` 只返回听写文字，最终按原有 `/declare` 处理。验证用临时桌 `python3 tools/online.py` 和 `python3 tools/web.py --only hall --out /tmp/vesper-voice-qa`，均使用模拟音频。
+- 主 DM 只流式展示已明确听众的最终正文，直接 NPC 回应只取 `route=reply` 的正文。需要顺带保存笔记或检定时，用 `vesper_reply` 传入空 `text` 预备变更，最终按 `audience,text` 回复。临时行不占团志序号。用 `python3 -m unittest discover -s tests -p test_streaming.py` 验证断线、受众和只提交一次。
+
+- 自动主持先加载 [分流 Skill](skills/vesper-route/SKILL.md)。同室普通步行须整条路径复核通过。战斗、陷阱、额外时钟影响或其他中断时不提交试走。直接对白由 [角色扮演 Skill](skills/vesper-roleplay/SKILL.md) 接续人物记忆，含行动的对白先拟稿，再交主 DM 裁定。检定结果直接续给主 DM。先用临时桌执行 `python3 -m unittest discover -s tests -p test_routing.py`。
+- 本机桌主在团志顶栏打开 Agent，可分别设置等级，按宣告查看各调用的输入输出与工具内容。调用记录含幕后资料，勿提交或对玩家开放 `*.agents.sqlite*`。用 `python3 tools/agent_wire.py` 检查真实 CLI 与回环模型的通讯，用 `python3 tools/online.py --gl` 和 `python3 tools/web.py --out /tmp/vesper-qa` 验证两个前端。
+
+- 玩家可在 Agent 旁选 Whisper 或 Codex，按住麦克风或 F8 录入。松开追加草稿，Ctrl 直发，Shift 优先追加，Esc 取消。`POST /transcribe/whisper` 与 `POST /transcribe/codex` 只返回听写文字，最终按原有 `/declare` 处理。验证用临时桌 `python3 tools/online.py` 和 `python3 tools/web.py --only hall --out /tmp/vesper-voice-qa`，均使用模拟音频。
 
 - 遇到「主持处理出错」先核对在用服务，刷新浏览器不会替换 Python 进程。新版 Web 服务返回 `Vesper/2` 和 `dm_api=1`。确认旧服务已停且原桌空闲时，用 `./run --web -t 桌名 --reconnect` 保留原席位和待答请求。用临时桌执行 `python3 tools/web.py --only hall` 和 `python3 tools/agent_package.py` 验证新网页识别旧服务、切换后原请求重试和打包续团。
 

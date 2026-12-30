@@ -29,18 +29,24 @@ class Actors:
     def factory(self,*args):
         fixture=self
         class Client:
-            def open(self,instructions,tools,tid=None,*,temporary=False):
+            def open(self,instructions,tools,tid=None,*,temporary=False,base_instructions=None):
+                if not tools and temporary:
+                    self.route=True
+                    return "router"
                 fixture.opened.append((instructions,[t["name"] for t in tools],tid,temporary))
                 if tid and fixture.missing:
                     fixture.missing=False
                     raise MissingThread("missing_thread")
                 return tid or "thread-"+str(len(fixture.opened))
             def turn(self,text,callback,**opts):
+                if getattr(self,"route",False):
+                    return json.dumps(dict(route="dm",target="",at=[],reason="需要主主持"))
                 fixture.prompts.append(text)
                 fn=fixture.turns.pop(0)
                 fn(callback)
             def close(self):
-                fixture.closed+=1
+                if not getattr(self,"route",False):
+                    fixture.closed+=1
         return Client()
 
 

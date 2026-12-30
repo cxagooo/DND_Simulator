@@ -1,13 +1,13 @@
 """Player API and the allowlisted browser bundle. No rules or world edits over HTTP."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import sqlite3
 import traceback
 from .dictation import Dictation, MAX_BYTES
 from .primitives import RuleError, require
 from .store import dumps
-
-EFFORTS=("low","medium","high","xhigh")
+from .agent_calls import EFFORTS
 
 class Handler(BaseHTTPRequestHandler):
     server_version="Vesper/2"
@@ -51,13 +51,15 @@ class Handler(BaseHTTPRequestHandler):
                 require(source!="codex" or self.server.bridge=="codex","本桌没有启用 Codex，请选择 Whisper。")
                 pcm=self.rfile.read(n)
                 require(len(pcm)==n,"录音传输中断")
+                self.server.dictation.agents=getattr(self.server.worker,"agents",None)
                 text=self.server.dictation.transcribe(source,pcm)
                 return self.send_json(200,dict(ok=True,data={"text":text}))
             require(self.headers.get_content_type()=="application/json","需要 JSON")
             require(0<n<=16384,"消息过长或为空")
             data=json.loads(self.rfile.read(n),parse_constant=lambda _:None)
             require(isinstance(data,dict),"消息格式错误")
-            worker=self.server.worker if token in self.server.local_seats else None
+            local=ipaddress.ip_address(self.client_address[0]).is_loopback and token in self.server.local_seats
+            worker=self.server.worker if local else None
             if self.path in ("/desk","/desk/start","/desk/invite"):
                 require(self.server.desk,"本服务没有开团菜单")
                 out=self.server.desk.request(self.client_address[0],token,self.path,data)
@@ -69,11 +71,19 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/join":
                 out=table.join(token,data.get("name",""),data.get("role",0))
             elif self.path=="/view":
-                out=table.view(token,data.get("since"))
-            elif self.path=="/effort":
-                require(worker and data.get("effort") in EFFORTS,"请用桌主席位选择推理强度")
-                worker.dm_effort=data["effort"]
-                out={"effort":worker.dm_effort}
+                out=table.view(token,data.get("since"),watch=data.get("watch") if self.server.bridge=="codex" else None)
+            elif self.path in ("/agents","/agents/call","/effort"):
+                require(worker,"仅本机桌主可以查看和调整 Agent")
+                with table.db() as db:
+                    table.authenticate(db,token)
+                if self.path=="/agents":
+                    out=worker.agents.overview(data.get("before"))
+                elif self.path=="/agents/call":
+                    out=worker.agents.detail(data["id"])
+                else:
+                    role=data.get("role","dm")
+                    worker.agents.set(role,data["effort"])
+                    out=dict(role=role,effort=worker.agents.levels[role])
             elif self.path=="/declare":
                 require(set(data)=={"uid","rev","text"} and type(data["rev"]) is int,"只接收玩家发言")
                 out=table.declare(token,data["uid"],data["text"])
@@ -101,8 +111,7 @@ class Handler(BaseHTTPRequestHandler):
                     event.pop("text",None)
             packet=dict(ok=True,data=out,bridge=self.server.bridge,protocol=2,dm_api=1)
             if worker:
-                level=worker.dm_effort or getattr(worker.client,"actual_effort",None)
-                packet["effort"]=level if level in EFFORTS else ""
+                packet.update(agents=True,effort=worker.agents.levels["dm"])
             self.send_json(200,packet)
         except RuleError as er:
             self.send_json(409,dict(ok=False,error=str(er)))

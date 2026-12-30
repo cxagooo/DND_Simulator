@@ -1,6 +1,7 @@
 extends Node
 ## Authenticated player API only. No host credentials, scene files or rule data.
 signal received(snapshot:Dictionary)
+signal speech_changed(text:String)
 signal status_changed(online:bool,bridge:String)
 signal failed(message:String)
 signal finished(receipt:Dictionary)
@@ -13,8 +14,9 @@ var role:=0
 var state:Dictionary={}
 var online:=false
 var bridge:="manual"
-var effort=null
+var agents=false
 var activity:=""
+var watch:=""
 var awaiting=false
 var sending=false
 var polling=false
@@ -37,8 +39,10 @@ func connect_to(addr:String,seat:String,nick="",role_index=0):
     seat_name=nick.strip_edges()
     role=role_index
     state={}
-    effort=null
+    agents=false
     activity=""
+    watch=""
+    speech_changed.emit("")
     joining=true
     online=false
     awaiting=false
@@ -78,24 +82,26 @@ func refresh(force=false):
     if polling or joining or not token:
         return
     polling=true
-    send_request("/view",{"since":-1 if force else int(state.get("rev",-1))},func(ok,data):
+    send_request("/view",{"since":-1 if force else int(state.get("rev",-1)),"watch":watch},func(ok,data):
         polling=false
         if ok:
+            if data.get("rev",-1)<state.get("rev",-1):
+                return
+            if data.has("watch"):
+                retry_clock=.02
+            watch=data.get("watch","")
             var phase=data.get("activity","designing" if data.get("rendering",false) else "")
             if activity!=phase:
                 activity=phase
                 status_changed.emit(online,bridge)
             accept(data)
-        elif online and last_error!=data:
-            failed.emit(data)
-            last_error=data
-    )
-
-func set_effort(level:String):
-    send_request("/effort",{"effort":level},func(ok,data):
-        if not ok:
-            failed.emit(data)
-            status_changed.emit(online,bridge)
+            speech_changed.emit(data.get("stream",""))
+        else:
+            watch=""
+            speech_changed.emit("")
+            if online and last_error!=data:
+                failed.emit(data)
+                last_error=data
     )
 
 func declare(text:String):
@@ -198,7 +204,8 @@ func send_request(path:String,body,cb:Callable):
     var version=generation
     req.request_completed.connect(func(result,status,_headers,raw):
         req.queue_free()
-        if generation!=version:
+        # An Agent panel may have been closed while its last refresh was in flight.
+        if generation!=version or not cb.is_valid():
             return
         var data=null
         if result==HTTPRequest.RESULT_SUCCESS:
@@ -213,9 +220,9 @@ func send_request(path:String,body,cb:Callable):
                 cb.call(true,data.data.text)
             return
         var adapter=data.get("bridge",bridge) if data is Dictionary else bridge
-        var level=data.get("effort") if is_up and data.ok else effort
-        if online!=is_up or adapter!=bridge or level!=effort:
-            effort=level
+        var access=data.get("agents",false) if is_up and data.ok else agents
+        if online!=is_up or adapter!=bridge or access!=agents:
+            agents=access
             bridge=adapter
             online=is_up
             status_changed.emit(online,bridge)

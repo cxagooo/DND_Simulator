@@ -1,5 +1,6 @@
 .tools/
 .local/
+*.agents.sqlite*
 dist/
 .godot/
 __pycache__/

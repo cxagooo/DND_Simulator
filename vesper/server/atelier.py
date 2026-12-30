@@ -96,7 +96,7 @@ def commission(turn,g,args):
         require(turn.projects.get("calls",0)<3,"本轮已达制作上限，先按实际情况叙述")
         turn.projects["calls"]=turn.projects.get("calls",0)+1
         require(len(saved)<256 or reused,"本团已保存 256 件造型")
-        turn.table.art_job(key,status="queued",actor=turn.actor,brief=brief,target=target,reason="",
+        turn.table.art_job(key,status="queued",request=turn.qid,actor=turn.actor,brief=brief,target=target,reason="",
                           model=fields(g.things[target],ART_FIELDS))
     return dict(key=key,reused=reused,ready=bool(g.s.get("designs",{}).get(key)),
                 apply=dict(op="visual",id=target,key=key,design=key),
@@ -139,16 +139,17 @@ class Workshop(threading.Thread):
             # current appearance when available, never its description or history.
             if draft.g.things[job["target"]].get("removed"):
                 draft.target=job["model"]
-            assistant.open(read_text(BASE/"vesper-engine"/"SKILL.md"),TOOLS,temporary=True)
-            try:
-                assistant.turn(dumps(dict(brief=job["brief"],model=draft.target)),draft,timeout=480)
-            except AgentError:
-                if draft.delivery is None:
-                    raise
-            if draft.delivery is None and draft.latest and not self.worker.stop.is_set():
-                assistant.turn("需要使用 engine_deliver 提交已校验的版本。可以省略 tracks。",draft,timeout=90)
-            require(draft.delivery,"没有收到造型")
-            self.table.deliver(key,dict(draft.delivery,calls=draft.calls,previews=draft.previewed))
+            with self.worker.agents.call(assistant,"engine",job.get("request",key)):
+                assistant.open(read_text(BASE/"vesper-engine"/"SKILL.md"),TOOLS,temporary=True)
+                try:
+                    assistant.turn(dumps(dict(brief=job["brief"],model=draft.target)),draft,timeout=480)
+                except AgentError:
+                    if draft.delivery is None:
+                        raise
+                if draft.delivery is None and draft.latest and not self.worker.stop.is_set():
+                    assistant.turn("需要使用 engine_deliver 提交已校验的版本。可以省略 tracks。",draft,timeout=90)
+                require(draft.delivery,"没有收到造型")
+                self.table.deliver(key,dict(draft.delivery,calls=draft.calls,previews=draft.previewed))
         except Exception as exc:
             reason=exc.reason if isinstance(exc,AgentError) else type(exc).__name__
             if self.worker.stop.is_set():

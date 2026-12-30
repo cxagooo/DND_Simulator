@@ -31,14 +31,8 @@
     </section>
     <aside id="journal" class="panel" hidden>
       <header><h2><button id="open-book" data-act="journal" class="bare" title="完整团志" aria-label="完整团志">团志</button></h2><span id="status"></span>
-        <select id="effort" aria-label="主持推理强度" title="主持推理强度，下一轮生效" hidden>
-          <option value="" disabled hidden>推理 默认</option>
-          <option value="low">推理 低</option>
-          <option value="medium">推理 中</option>
-          <option value="high">推理 高</option>
-          <option value="xhigh">推理 极高</option>
-        </select>
-        <select id="dictation" aria-label="语音输入来源" title="语音输入来源 · Whisper 在桌主机转写，Codex 将录音发给 OpenAI">
+        <button id="agents" data-act="agents" title="推理等级与调用原文" hidden>Agent</button>
+        <select id="dictation" aria-label="语音输入来源" title="语音输入来源 · Whisper 在桌主机转写，Codex 将录音发给 OpenAI，桌主可查看录音和转写，停服后清除">
           <option value="whisper">Whisper</option>
           <option value="codex">Codex</option>
         </select>

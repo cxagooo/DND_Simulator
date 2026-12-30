@@ -27,7 +27,7 @@ export VESPER_TABLE=bedroom
 
 ### 自动主持专用工具
 
-同一张桌上的所有席位共享一个 Codex 线程。普通宣告和已掷骰的检定均在该线程中处理。线程可以连续使用只读工具和下表中的专用接口。服务为写入绑定当前请求号、行动者、受众和版本，并检查结算阶段。玩家 HTTP 没有这些入口。
+同一张桌上的所有席位共享主 DM 的 Codex 线程。新宣告先交给行动分流，已掷骰的检定交给主 DM。线程可以连续使用只读工具和下表中的专用接口。服务为写入绑定当前请求号、行动者、受众和版本，并检查结算阶段。玩家 HTTP 没有这些入口。
 
 | 名字 | 调用方式 |
 | --- | --- |
@@ -35,13 +35,17 @@ export VESPER_TABLE=bedroom
 | `vesper_resolve` | `cmd` 执行普通规则，或用 `steps` 顺序提交 1 至 12 步。遇到检定、危险或需要玩家重新决定时停下。检查实际返回的 `facts` 和票据。 |
 | `vesper_adjudicate` | 对自由行动使用 `ops` 结算一次。可先单独提交带 `key` 的 `roll`，由主持读实骰后决定后果。 |
 | `vesper_engine` | 用 `target/key/brief` 委托后台制作。把返回的 `apply` 或对应的 `fit.design` 放进本轮裁定。专职会话只有 `engine_reference/engine_validate/engine_preview/engine_deliver`。 |
-| `vesper_reply` | 用 `text` 一次答复并写入团志。`audience=scene` 面向本次允许的听众，`self` 只给发言人。可带 `pages` 维护章节。未结算时可带确定性的 `ops`。已有 `facts` 后可补叙述、笔记和纯画面装饰，`ops` 此时只允许 `visual`。 |
+| `vesper_reply` | 流式回复附带变更时用空字符串 `text` 预备，返回 `prepared=true` 后交付最终 JSON。兼容旧会话，非空 `text` 会整条交付。`audience=scene` 面向本次允许的听众，`self` 只给发言人。可带 `pages` 维护章节。未结算时可带确定性的 `ops`。已有 `facts` 后可补叙述、笔记和纯画面装饰，`ops` 此时只允许 `visual`。 |
+
+普通答复用最终 JSON，如 `{"audience":"scene","text":"窗外风声渐止。"}`。先写受众，再写正文。只有确认属于最终答复的正文片段才向玩家显示。需要与正文一起保存的变更先在快照上验证，最终提交时再次检查版本和受众，受众范围不能超过预备时的范围。
+
+玩家端对 `POST /view` 附加 `watch` 字符串，首次为空。后续回传上一响应的 `watch` 和世界版本 `since`，服务器可等待最多 380 毫秒。收到 `stream` 时用其全文替换临时行，即使 `rev` 没变。没有该字段则撤下临时行。正式发言始终以 `dialogue` 为准。切换席位时清空游标和临时行。
 
 工具返回 `committed=false` 时本次调用没有写入。主持继续同一轮，可直接叙述、修正参数或换自由裁定。返回 `resolved=true` 或原请求已有 `facts` 时仅补叙述。多步只执行了一部分时，保留已发生的结果。
 
 若想先知道 NPC 的实骰，向 `vesper_adjudicate` 发送 `{"ops":[{"op":"roll","key":"save","expr":"1d20+2"}]}`。这一批只放带键的投骰，受众 `to` 可选 `gm`（默认）、`self` 或 `scene`。返回 `resolved=false` 和 `dm_rolls.save.dice`，在当前宣告内持久保存。重试沿用同一键、骰式、优劣势和受众。玩家需自己确认的投骰仍发 `check`。模拟结果不计入实骰。
 
-按判定需要用第二批 `ops` 提交后果。战斗中可用 `{"op":"spend","id":"$actor","cost":"action"}` 记动作。伤害可用 `expr` 现投、`amount` 传固定点数或 `roll_key` 引用本宣告先前的伤害骰，三选一。按 `type` 应用抗性和免疫，省略类型按无类型处理。没有状态变化就直接 `vesper_reply`。
+按判定需要用第二批 `ops` 提交后果。战斗中可用 `{"op":"spend","id":"$actor","cost":"action"}` 记动作。伤害可用 `expr` 现投、`amount` 传固定点数或 `roll_key` 引用本宣告先前的伤害骰，三选一。按 `type` 应用抗性和免疫，省略类型按无类型处理。没有状态变化就直接输出最终 JSON。
 
 ### 写入长期记录和新造型
 

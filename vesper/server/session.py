@@ -70,7 +70,8 @@ def start(table,args,url):
         from .agent import AgentWorker
         worker=AgentWorker(table,args.model,voice=args.voice,effort=args.effort,
                            book=getattr(args,"book",None),extra=getattr(args,"dm_skill",()))
-        print("主持技能  "+"、".join(worker.library.guides)+"  ·  "+
+        print("主 DM 技能  "+"、".join(worker.library.guides)+"  ·  "+
               ("含本地模组原文" if worker.library.book else "使用桌内模组底稿"),flush=True)
+        print("各自加载独立技能    行动分流、角色扮演、引擎调整、Codex 听写",flush=True)
         worker.start()
     return tokens,worker

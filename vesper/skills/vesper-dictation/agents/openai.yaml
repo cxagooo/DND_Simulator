@@ -1,0 +1,4 @@
+interface:
+  display_name: "暮影桌 · Codex 听写"
+  short_description: "独立转写玩家的一段中文录音，保留口语和原意，只提交可编辑文字"
+  default_prompt: "用 $vesper-dictation 将这段录音准确转成简体中文。"

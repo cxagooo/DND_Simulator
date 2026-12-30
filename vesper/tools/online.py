@@ -29,7 +29,8 @@ def main():
         h=Host(t,bridge="codex")
         h.dictation.transcribe=fake_dictation
         h.local_seats=keys
-        h.worker=SimpleNamespace(dm_effort="xhigh")
+        from server.agent_calls import AgentDesk
+        h.worker=SimpleNamespace(agents=AgentDesk(t,"xhigh"))
         threading.Thread(target=h.serve_forever,daemon=True).start()
         env.update(VESPER_URL="http://127.0.0.1:"+str(h.server_port),VESPER_SEATS=json.dumps(keys),VESPER_ROLE="0")
         def decide(pid,msg):
@@ -63,7 +64,10 @@ def main():
         else:
             argv.insert(1,"--headless")
         try:
-            proc=subprocess.run(argv,cwd=ROOT,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=65)
+            with h.worker.agents.call(SimpleNamespace(),"route","demo") as audit:
+                audit("turn/start",dict(input=[dict(text="隐藏的调用原文 <raw>")]))
+                audit("item/agentMessage/delta",dict(itemId="test",delta="进行中的原始输出"))
+                proc=subprocess.run(argv,cwd=ROOT,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=65)
         finally:
             h.shutdown()
             h.server_close()

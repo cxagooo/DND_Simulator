@@ -37,7 +37,7 @@ cd vesper
 
 ### 主持口吻
 
-自动主持加载 dnd-dm、vesper-dm 和[人物与对白](skills/vesper-voice/SKILL.md)的 D 版。可看[六版原话对照](docs/voice-comparison.html)和[选版记录](docs/voice.md)。可用以下参数指定模型与推理强度，省略时沿用 Codex CLI 设置。
+新宣告先由低推理 Agent [分流](docs/agent.md#宣告分流与调用记录)。点团志顶栏的 **Agent**，可分别设置推理等级和查阅调用原文。主 DM 加载 dnd-dm、vesper-dm 和[人物与对白](skills/vesper-voice/SKILL.md)的 D 版。可看[六版原话对照](docs/voice-comparison.html)和[选版记录](docs/voice.md)。可用以下参数指定主持模型和主 DM 的推理强度。模型默认沿用 Codex CLI 设置，主 DM 初始为 high。
 
 ```sh
 ./run --lobby --model gpt-6.3-astra --effort xhigh

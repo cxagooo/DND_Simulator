@@ -1,0 +1,4 @@
+interface:
+  display_name: "暮影桌 · 角色扮演"
+  short_description: "依据角色所知与亲历记忆回应玩家，把改变世界的决定交回主主持人"
+  default_prompt: "用 $vesper-roleplay 扮演这次交谈中在场的角色。"
