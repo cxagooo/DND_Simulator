@@ -52,7 +52,8 @@ export class Link {
   updateHost(res){
     // Static JS can be newer than the Python process currently serving it.
     const legacy=res.bridge==='codex'&&!(res.dm_api>=1);
-    const changed=this.bridge!==res.bridge||this.legacyDM!==legacy;
+    const changed=this.bridge!==res.bridge||this.legacyDM!==legacy||this.effort!==res.effort;
+    this.effort=res.effort;
     this.bridge=res.bridge;this.legacyDM=legacy;
     return changed;
   }

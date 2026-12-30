@@ -62,6 +62,11 @@ async function hall(browser){
     const b=p.locator('#message');
     assert.equal(await p.locator('input,textarea,[contenteditable=true]').count(),1);
     const rect=await b.boundingBox();
+    const effort=p.locator('#effort');
+    assert.equal(await effort.inputValue(),'xhigh');
+    await effort.selectOption('medium');
+    await p.waitForFunction(()=>document.querySelector('#effort:enabled')?.value==='medium');
+    assert.deepEqual(requests.find(([path])=>path==='/effort')[1],{effort:'medium'});
     await play(p,'roll');
     assert.equal(await draft(p),'岚舟投掷 1d20。');
     await play(p,'light',null,{modifiers:['Shift','Control']});
@@ -83,6 +88,7 @@ async function hall(browser){
     await shown(p,'body.private #modal');
     await play(p,'seat','1');
     await text(p,'.self','琥珀');
+    assert.equal(await effort.inputValue(),'medium');
     assert.equal(await draft(p),'');
     await p.keyboard.press('F2');
     await play(p,'seat','0');

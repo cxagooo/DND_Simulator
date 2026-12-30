@@ -82,6 +82,21 @@ class TableTest(unittest.TestCase):
         (worker or self.worker).process(self.t.state()["inbox"][-1])
         return self.t.state()["inbox"][-1]
 
+    def test_effort_applies_to_next_declaration_on_same_thread(self):
+        self.worker.dm_effort="high"
+        levels=[]
+        def observe(call):
+            levels.append(self.worker.client.effort)
+            self.worker.dm_effort="low"
+            if len(levels)>1:
+                finish("静悄悄的。")(call)
+        self.fixture.turns.append(observe)
+        self.speak("我听门外。",observe)
+        self.speak("再听一次。",observe)
+        self.assertEqual(levels,["high","high","low"])
+        self.assertEqual(len(self.fixture.opened),1)
+        self.assertEqual(self.t.setting("host")["effort"],"low")
+
     def test_context_skills_history_and_restart(self):
         self.t.direct([dict(op="journal",to="p1",text="黄昏前来取银冠。")])
         for i in range(8):

@@ -106,6 +106,11 @@ func run():
     check(editors(ui)==1,"only one editor")
     var dialogue_size=ui.state.dialogue.size()
     editor.text="我原地等一等。"
+    var effort=ui.dock.effort
+    check(effort.visible and effort.selected==3,"host effort shown")
+    effort.item_selected.emit(0)
+    await until(func():return net.effort=="low" and effort.selected==0,"switch DM effort")
+    check(editor.text=="我原地等一等。" and ui.state.dialogue.size()==dialogue_size,"effort keeps draft and journal")
     ui.dock.send_message()
     await until(func():return ui.state.handoff and not net.sending,"interruption received")
     check(ui.dock.banner.text=="主持中断" and "超时" in ui.dock.count.text and "点重试继续" in ui.dock.count.text,"show cause and action without a chat entry")

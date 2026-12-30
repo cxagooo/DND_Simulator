@@ -134,6 +134,9 @@ body.inspecting #hud,body.inspecting #labels{display:none}
 #journal>header:before{content:"";position:absolute;height:37px;width:2px;left:0;background:#dea965}
 #journal>header h2{color:var(--gold);display:flex;align-items:center;gap:10px;font-size:20px}
 #journal>header button{font-size:13px;margin-left:auto;white-space:nowrap;padding:5px}
+#journal>header:has(#effort:not([hidden])){gap:6px;white-space:nowrap}
+#effort{font:inherit;font-size:12px;background:#1b2a2e;color:var(--paper);border:1px solid var(--line);border-radius:5px;padding:3px;cursor:pointer}
+#effort:hover,#effort:focus-visible{border-color:var(--gold)}
 #status{color:#abb9b5;font-size:12px;display:flex;align-items:center;gap:7px}
 #status:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 7px #69e9be44}
 #status.interrupted:before{background:#ed936c}
@@ -250,6 +253,7 @@ body[data-phase=guest] .menu{left:calc((100% - var(--side))/2);transform:transla
  .compass{width:42px;height:42px}
  #journal>header{margin:0 12px;gap:10px}
  #journal>header h2{font-size:18px}
+ #journal>header:has(#effort:not([hidden])) h2 svg{display:none}
  #lines{padding:15px 14px 3px}
  #compose{margin:10px;padding:10px}
 }

@@ -103,6 +103,7 @@ class Desk:
         seats,worker=session.start(table,args,self.url)
         self.worker=worker
         self.seats=seats
+        self.host.local_seats,self.host.worker=seats,worker
         self.host.bridge="codex" if args.codex else "manual"
         self.host.table=table
         self.spec=None

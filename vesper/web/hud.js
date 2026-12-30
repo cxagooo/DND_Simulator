@@ -11,7 +11,10 @@ export function status(link){
   const manual=link.bridge!=='codex',reason=v.interruption||{};
   const pending=v.waiting>0;
   const retry=link.online&&!manual&&!link.legacyDM&&reason.retry&&!$('message').value.trim();
-  const label=!link.online?'等待重连':manual?'本地主持':link.legacyDM?'旧版主持':v.handoff?'主持中断':'Codex 主持';
+  const effort=$('effort');
+  effort.hidden=link.effort==null;
+  if(!effort.hidden&&!effort.disabled)effort.value=link.effort;
+  const label=!link.online?'等待重连':manual?'本地主持':link.legacyDM?'旧版主持':v.handoff?'主持中断':effort.hidden?'Codex 主持':'Codex';
   $('status').textContent=label;
   $('status').className=!link.online||link.legacyDM||v.handoff&&!manual?'interrupted':'';
   $('send').textContent=link.pending?'核对中':retry?'重试':'发送';

@@ -84,6 +84,26 @@ class WebHost(unittest.TestCase):
         self.assertEqual(h["Content-Encoding"],"gzip")
         self.assertEqual(raw,gzip.decompress(zipped))
 
+    def test_effort_is_host_only_and_does_not_change_game_state(self):
+        from types import SimpleNamespace
+        def post(token,path,status=200,**data):
+            headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
+            return json.loads(self.fetch(path,status,data=json.dumps(data).encode(),headers=headers)[1])
+        guest=self.table.invite()
+        self.table.join(guest,role=1)
+        self.host.local_seats=[self.seat]
+        post(self.seat,"/effort",409,effort="low")
+        self.host.bridge="codex"
+        self.host.worker=SimpleNamespace(dm_effort=None,client=SimpleNamespace(actual_effort="high"))
+        before=self.table.state()
+        self.assertNotIn("effort",post(guest,"/view"))
+        self.assertEqual(post(self.seat,"/view")["effort"],"high")
+        post(self.seat,"/effort",effort="medium")
+        post(guest,"/effort",409,effort="low")
+        post(self.seat,"/effort",409,effort="typo")
+        self.assertEqual(post(self.seat,"/view",since=before["rev"])["effort"],"medium")
+        self.assertEqual(self.table.state(),before)
+
     def test_local_launcher_is_separate_from_guest_seats(self):
         def post(token,path,status):
             headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}

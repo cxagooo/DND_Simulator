@@ -9,6 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
+from types import SimpleNamespace
 from urllib.parse import urlencode
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -62,6 +63,8 @@ def example(path,start,draws):
     table.join(tokens[0],role=0)
     table.join(tokens[1],role=1)
     host=Host(table,bridge="codex")
+    host.local_seats=tokens[:2]
+    host.worker=SimpleNamespace(dm_effort="xhigh")
     url="http://127.0.0.1:"+str(host.server_port)+"/"
     Thread(target=host.serve_forever,daemon=True).start()
     finish=serve(table,decide,interrupt_once="我原地等一等。")

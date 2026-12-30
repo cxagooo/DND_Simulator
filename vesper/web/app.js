@@ -48,6 +48,12 @@ class Tabletop {
       hud.status(this.link);
     };
     $('journal').querySelector('h2').insertAdjacentHTML('afterbegin',icon('book',21));
+    $('effort').onchange=async({target})=>{
+      target.disabled=true;
+      try{this.link.effort=(await this.link.read('/effort',{effort:target.value})).effort;}
+      catch(error){this.toast(error.message);}
+      finally{target.disabled=false;hud.status(this.link);}
+    };
     document.addEventListener('click',event=>{
       const button=event.target.closest('[data-act]');
       if(!button||button.disabled)return;
@@ -345,7 +351,7 @@ class Tabletop {
     this.toast('请先选择物件。');
   }
   keys(ev){
-    if(ev.isComposing||ev.keyCode===229||ev.repeat)return;
+    if(ev.isComposing||ev.keyCode===229||ev.repeat||ev.target===$('effort'))return;
     const key=ev.key;
     if(ev.target===editor){
       if(key==='Enter'&&!ev.shiftKey){ev.preventDefault();this.send();return;}

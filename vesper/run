@@ -9,7 +9,7 @@ import sys
 import threading
 import urllib.parse
 
-from server.httpd import Host
+from server.httpd import EFFORTS,Host
 from server.primitives import RuleError, require
 from server.store import ROOT
 from server.session import prepare,start
@@ -48,7 +48,7 @@ def main():
     mode.add_argument("--manual",dest="codex",action="store_false",help="由本地 Codex 会话或桌主接管收件箱")
     cli.set_defaults(codex=True)
     cli.add_argument("--model",help="可选 Codex 模型")
-    cli.add_argument("--effort",choices=("low","medium","high","xhigh"),help="指定 Codex 推理强度，省略时使用 CLI 默认值")
+    cli.add_argument("--effort",choices=EFFORTS,help="指定 Codex 推理强度，省略时使用 CLI 默认值")
     cli.add_argument("--voice",choices=VOICES,default="default",help="自动主持的口吻，classic 关闭口吻 Skill")
     cli.add_argument("--physical",action="store_true",help="允许本桌在个人 d20 检定中上报实体骰面，此设置会保留")
     cli.add_argument("godot",nargs=argparse.REMAINDER,help="用 -- 隔开的 Godot 参数")
@@ -73,6 +73,7 @@ def main():
     host=Host(table,(args.bind,args.port),"codex" if args.codex else "manual")
     url=f"http://{args.bind if args.bind!='0.0.0.0' else '127.0.0.1'}:{host.server_port}"
     tokens,worker=start(table,args,url)
+    host.local_seats,host.worker=tokens,worker
     server=threading.Thread(target=host.serve_forever,daemon=True)
     server.start()
     try:

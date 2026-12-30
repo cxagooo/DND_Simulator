@@ -13,6 +13,7 @@ var role:=0
 var state:Dictionary={}
 var online:=false
 var bridge:="manual"
+var effort=null
 var activity:=""
 var awaiting=false
 var sending=false
@@ -36,6 +37,7 @@ func connect_to(addr:String,seat:String,nick="",role_index=0):
     seat_name=nick.strip_edges()
     role=role_index
     state={}
+    effort=null
     activity=""
     joining=true
     online=false
@@ -87,6 +89,13 @@ func refresh(force=false):
         elif online and last_error!=data:
             failed.emit(data)
             last_error=data
+    )
+
+func set_effort(level:String):
+    send_request("/effort",{"effort":level},func(ok,data):
+        if not ok:
+            failed.emit(data)
+            status_changed.emit(online,bridge)
     )
 
 func declare(text:String):
@@ -195,7 +204,9 @@ func send_request(path:String,body:Dictionary,cb:Callable):
             data=JSON.parse_string(raw.get_string_from_utf8())
         var is_up=data is Dictionary and data.has("ok") and status<500
         var adapter=data.get("bridge",bridge) if data is Dictionary else bridge
-        if online!=is_up or adapter!=bridge:
+        var level=data.get("effort") if is_up and data.ok else effort
+        if online!=is_up or adapter!=bridge or level!=effort:
+            effort=level
             bridge=adapter
             online=is_up
             status_changed.emit(online,bridge)

@@ -3,6 +3,7 @@ extends Panel
 const T=preload("res://ui/theme.gd")
 const Icon=preload("res://ui/glyph.gd")
 const WIDTH=371
+const EFFORTS=["low","medium","high","xhigh"]
 const INTERRUPTIONS={
     "protocol":"请核对 Codex 版本", "no_reply":"尚未提交答复",
     "ruling":"旧宣告未处理", "timeout":"Codex 超时", "network":"Codex 连接中断",
@@ -21,6 +22,7 @@ var editor:TextEdit
 var compose
 var count
 var more_btn
+var effort=OptionButton.new()
 var send_btn
 var last_seq=-1
 var previous_text=null
@@ -34,9 +36,18 @@ func setup(owner_ui,net):
     T.rect(self,1,16,2,39,T.GOLD)
     Icon.add(self,"book",19,20,26,T.GOLD,1.29)
     T.label(self,"团志",55,12,65,41,22,T.WHITE,true)
-    lamp=T.rect(self,136,30,6,6,T.QUIET)
-    banner=T.label(self,"正在连接",150,15,106,35,13,T.MUTED)
-    more_btn=T.button(self,"完整团志",WIDTH-110,14,95,37,func():host.show_journal(),"bare",14)
+    lamp=T.rect(self,111,30,6,6,T.QUIET)
+    banner=T.label(self,"正在连接",124,15,74,35,13,T.MUTED)
+    more_btn=T.button(self,"完整团志",WIDTH-110,14,78,37,func():host.show_journal(),"bare",14)
+    for level in ["低","中","高","极高"]:
+        effort.add_item("推理 "+level)
+    T.paint_button(effort)
+    effort.add_theme_font_override("font",T.font())
+    effort.add_theme_font_size_override("font_size",13)
+    effort.get_popup().add_theme_font_override("font",T.font())
+    effort.tooltip_text="主持推理强度，下一轮生效"
+    effort.item_selected.connect(func(i):client.set_effort(EFFORTS[i]))
+    T.put(effort,self,273,18,83,29)
     T.rect(self,18,62,WIDTH-36,1,T.EDGE)
     scroller=T.scroll(self,14,77,WIDTH-30,360)
     lines=T.group(scroller)
@@ -94,6 +105,12 @@ func update_status():
     var stalled=host.state.get("handoff",false)
     lamp.color=Color(T.TEAL if active else T.BRONZE)
     more_btn.visible=not joining
+    effort.visible=not joining and client.effort!=null
+    more_btn.position.x=193 if effort.visible else WIDTH-95
+    if effort.visible:
+        effort.select(EFFORTS.find(client.effort))
+        if effort.selected==-1:
+            effort.text="推理 默认"
     banner.text="入桌" if joining else ("等待重连" if not active else ("本地主持" if manual else ("主持中断" if stalled else "Codex 主持")))
     send_btn.text="加入" if joining else ("重试" if can_retry() else "发送")
     send_btn.tooltip_text="让 Codex 继续原发言，保留已结算的结果" if can_retry() else "Enter 发送"

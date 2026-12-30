@@ -6,6 +6,8 @@ import traceback
 from .primitives import RuleError, require
 from .store import dumps
 
+EFFORTS=("low","medium","high","xhigh")
+
 class Handler(BaseHTTPRequestHandler):
     server_version="Vesper/2"
     sys_version=""
@@ -43,6 +45,7 @@ class Handler(BaseHTTPRequestHandler):
             require(isinstance(data,dict),"消息格式错误")
             token=self.headers.get("Authorization","").removeprefix("Bearer ")
             table=self.server.table
+            worker=self.server.worker if token in self.server.local_seats else None
             if self.path in ("/desk","/desk/start","/desk/invite"):
                 require(self.server.desk,"本服务没有开团菜单")
                 out=self.server.desk.request(self.client_address[0],token,self.path,data)
@@ -55,6 +58,10 @@ class Handler(BaseHTTPRequestHandler):
                 out=table.join(token,data.get("name",""),data.get("role",0))
             elif self.path=="/view":
                 out=table.view(token,data.get("since"))
+            elif self.path=="/effort":
+                require(worker and data.get("effort") in EFFORTS,"请用桌主席位选择推理强度")
+                worker.dm_effort=data["effort"]
+                out={"effort":worker.dm_effort}
             elif self.path=="/declare":
                 require(set(data)=={"uid","rev","text"} and type(data["rev"]) is int,"只接收玩家发言")
                 out=table.declare(token,data["uid"],data["text"])
@@ -80,7 +87,11 @@ class Handler(BaseHTTPRequestHandler):
             if "me" in view:
                 for event in view["events"]:
                     event.pop("text",None)
-            self.send_json(200,dict(ok=True,data=out,bridge=self.server.bridge,protocol=2,dm_api=1))
+            packet=dict(ok=True,data=out,bridge=self.server.bridge,protocol=2,dm_api=1)
+            if worker:
+                level=worker.dm_effort or getattr(worker.client,"actual_effort",None)
+                packet["effort"]=level if level in EFFORTS else ""
+            self.send_json(200,packet)
         except RuleError as er:
             self.send_json(409,dict(ok=False,error=str(er)))
         except (ValueError,KeyError,TypeError,AttributeError,IndexError,OverflowError,RecursionError):
@@ -97,6 +108,8 @@ class Host(ThreadingHTTPServer):
     daemon_threads=True
     def __init__(self,table,addr=("127.0.0.1",0),bridge="manual"):
         self.desk=None
+        self.local_seats=()
+        self.worker=None
         self.table=table
         self.bridge=bridge
         super().__init__(addr,Handler)

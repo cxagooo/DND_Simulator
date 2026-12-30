@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from server.store import ROOT, DEFAULT, Table
 from server.world import load_module
@@ -26,6 +27,8 @@ def main():
         for i,k in enumerate(keys):
             t.join(k,role=i)
         h=Host(t,bridge="codex")
+        h.local_seats=keys
+        h.worker=SimpleNamespace(dm_effort="xhigh")
         threading.Thread(target=h.serve_forever,daemon=True).start()
         env.update(VESPER_URL="http://127.0.0.1:"+str(h.server_port),VESPER_SEATS=json.dumps(keys),VESPER_ROLE="0")
         def decide(pid,msg):
