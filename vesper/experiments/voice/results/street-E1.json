@@ -1,0 +1,10 @@
+{
+  "input": "a36f0298680e052ad2e5a4689722edd649bdb361843e10ce7573b1b4737cf461",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 12.48,
+  "response": {
+    "reply": "「你别拿鬼吓唬我弟弟！」女孩把男孩搂到怀里，低下头，声音又轻了下来。「索恩，别怕。姐姐不进去，就在这儿陪你。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

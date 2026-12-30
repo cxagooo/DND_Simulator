@@ -1,0 +1,104 @@
+"""Check the boundary between the browser bundle, one seat and the local DM."""
+import gzip
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import threading
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from server.browser import Desk, SOURCES, details, relief
+from server.httpd import Host
+from server.primitives import Dice, RuleError
+from server.store import DEFAULT, Table
+from server.world import load_module
+
+
+def table_for(test):
+    tmp=TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    table=Table(Path(tmp.name)/"table.sqlite",Dice(lambda n:n))
+    table.create(load_module(DEFAULT,"bedroom"))
+    return table
+
+
+class Assets(unittest.TestCase):
+    def test_all_public_resources_exist_and_no_details_are_static(self):
+        for name,path in SOURCES.items():
+            self.assertTrue(path.is_file() and not path.is_symlink(),name)
+            self.assertNotIn("..",name)
+            self.assertNotIn(path.name,{"death_house.json","detail.json.gz"})
+        library=json.loads(gzip.decompress(SOURCES["library.json"].read_bytes()))
+        self.assertIn("mirror",details())
+        self.assertNotEqual(library.get("mirror"),details()["mirror"])
+
+    def test_only_the_seat_that_saw_a_detail_receives_close_geometry(self):
+        t=table_for(self)
+        a,b=t.invite(),t.invite()
+        t.join(a)
+        t.join(b,role=1)
+        self.assertRaises(RuleError,relief,t,a,"mirror")
+        result=t.act(a,"study-mirror",dict(verb="inspect",target="mirror"))
+        view=relief(t,a,"mirror")
+        self.assertEqual(view["rev"],result["view"]["rev"])
+        self.assertEqual(view["model"],details()["mirror"])
+        self.assertRaises(RuleError,relief,t,b,"mirror")
+        self.assertRaises(RuleError,relief,t,a,"door.dance")
+        self.assertRaises(RuleError,relief,t,b,"../../modules/death_house.json")
+
+
+@unittest.skipUnless(os.getenv("VESPER_LOOPBACK"),"requires loopback")
+class WebHost(unittest.TestCase):
+    def setUp(self):
+        self.table=table_for(self)
+        self.seat=self.table.invite()
+        self.table.join(self.seat)
+        self.host=Host(self.table)
+        self.url="http://127.0.0.1:"+str(self.host.server_port)
+        self.addCleanup(self.host.server_close)
+        self.addCleanup(self.host.shutdown)
+        threading.Thread(target=self.host.serve_forever,args=(.02,),daemon=True).start()
+
+    def fetch(self,path,code=200,**kwargs):
+        try:
+            r=urlopen(Request(self.url+path,**kwargs),timeout=5)
+        except HTTPError as e:
+            r=e
+        with r:
+            self.assertEqual(r.status,code,path)
+            return r.headers,r.read()
+
+    def test_only_public_files_and_no_credentials(self):
+        h,body=self.fetch("/")
+        self.assertIn("frame-ancestors 'none'",h["Content-Security-Policy"])
+        self.assertIn(b"app.js",body)
+        self.assertNotIn(self.seat.encode(),body)
+        self.assertFalse(self.fetch("/",304,headers={"If-None-Match":h["ETag"]})[1])
+        self.assertFalse(self.fetch("/vendor/three.module.js",method="HEAD")[1])
+        for path in ("/.local/house/local-1.key","/modules/death_house.json","/web/assets/detail.json.gz",
+                     "/assets/detail.json.gz","/detail.json","/server/bridge.py","/%2e%2e/run","/../dm","/desk"):
+            self.fetch(path,404)
+        raw=self.fetch("/library.json")[1]
+        h,zipped=self.fetch("/library.json?v=1",headers={"Accept-Encoding":"gzip"})
+        self.assertEqual(h["Content-Encoding"],"gzip")
+        self.assertEqual(raw,gzip.decompress(zipped))
+
+    def test_local_launcher_is_separate_from_guest_seats(self):
+        def post(token,path,status):
+            headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
+            response,body=self.fetch(path,status,data=b"{}",headers=headers)
+            self.assertEqual(response["Cache-Control"],"no-store")
+            return json.loads(body)
+        post(self.seat,"/desk",409)
+        self.host.desk=desk=Desk(None,self.host,self.url)
+        desk.seats=[self.seat]
+        for path in ("/desk","/desk/start","/desk/invite"):
+            post(self.seat,path,409)
+            self.assertRaises(RuleError,desk.request,"192.168.1.77",desk.key,path,{})
+        self.assertEqual(post(desk.key,"/desk",200)["data"]["seats"],[self.seat])
+        other=post(desk.key,"/desk/invite",200)["data"]["seat"]
+        self.assertEqual(post(other,"/join",200)["data"]["me"]["id"],"p2")
+        post(desk.key,"/view",409)
+        post(other,"/relief",400)
+        post(other,"/act",409)

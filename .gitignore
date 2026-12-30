@@ -5,6 +5,9 @@ __pycache__/
 .env
 .local/
 
+# Optional original adventure supplied locally by the DM.
+/output/pdf/Death-House.pdf
+
 # User-generated map snapshots may contain private source text.
 exports/*
 !exports/雾渡桥.glb

@@ -1,0 +1,10 @@
+{
+  "input": "34d00d4fee7cc29480ee0e237ff1144b2d439ced0394cf2f94803ba00eb8be8b",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 7.88,
+  "response": {
+    "reply": "「说好了，就到门廊啊。」女孩牵起弟弟的手。「索恩，跟紧我。」",
+    "ops_json": "[{\"op\":\"play\",\"command\":{\"verb\":\"approach\",\"target\":\"street_porch\"}}]"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "input": "57d7bd702ba6042b0edd3e399e7c20a48d5b967b7ce39136a256e3d5873b0b2e",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 6.57,
+  "response": {
+    "reply": "女孩点点头，牵着索恩的手，仰头望向砖宅三楼的阳台。",
+    "ops_json": "[]"
+  }
+}

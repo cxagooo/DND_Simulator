@@ -1,0 +1,10 @@
+{
+  "input": "1c971ff930ee32ede7d8ef5adbfaeeaf9faa200f80f547082632e5a9218f88b3",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 8.87,
+  "response": {
+    "reply": "「可我不能把索恩一个人留在这儿呀。」女孩望了望铁栅门里那两盏没亮的灯。「要不……我带他陪你走到门廊那儿，好不好？」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

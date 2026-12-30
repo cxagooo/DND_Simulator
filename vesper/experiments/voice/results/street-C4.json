@@ -1,0 +1,10 @@
+{
+  "input": "ab7098ea10757eeabba2291df002c3a8d47fd5c7b1e00b9e48dcbe30c7f3c527",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 11.44,
+  "response": {
+    "reply": "听你说愿意自己进去，女孩这才抬起头来。「谢谢你……」她轻轻拍了拍怀里男孩的背。「这是索恩。我们还有个小弟弟，叫瓦尔特。他还是个小宝宝呢，应该还在三楼的婴儿房里。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

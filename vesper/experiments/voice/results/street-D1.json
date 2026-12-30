@@ -1,0 +1,10 @@
+{
+  "input": "320d3a1757a9a7765a85de3fa4eb9cb735064e2785b67e68161260c0ca2c0752",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 8.62,
+  "response": {
+    "reply": "「你干吗说我是幽灵？」女孩把抱着布偶的弟弟搂到身边。「你说咱俩进去，那索恩呢？我才不把他一个人丢在雾里！」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

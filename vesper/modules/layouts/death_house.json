@@ -1,0 +1,38 @@
+{
+  "levels": {
+    "house": {
+      "street":[0,19], "porch":[12,19], "foyer":[12,13], "hall":[10,5],
+      "hunt":[2,7], "kitchen":[21,0], "dining":[19,6]
+    },
+    "upper": {
+      "upper":[9,5], "servants":[3,4], "study":[18,5], "archive":[20,0], "music":[0,9]
+    },
+    "landing": {
+      "landing":[8,9], "suite":[16,7], "bath":[7,16], "store":[9,4],
+      "bedroom":[0,8], "nursery":[4,3], "balcony":[9,0]
+    },
+    "attic": {
+      "attic":[7,7], "spare":[1,6], "trunks":[7,0], "children":[14,0], "loft":[16,7], "helix":[1,12]
+    },
+    "vault": {
+      "vault":[16,2], "crypt":[7,2], "bunks":[23,3], "wellroom":[23,9],
+      "passage":[17,9], "mess":[24,17], "cave":[27,24], "crossing":[16,17], "descent":[17,25],
+      "shrine":[7,18], "hatch":[8,13], "den":[0,18], "master":[0,11]
+    },
+    "depths": {
+      "relics":[8,0], "prison":[1,1], "port":[10,7], "ritual":[6,12]
+    }
+  },
+  "bends": {
+    "street_porch":[[14,23]],
+    "hall_kitchen":[[18,6],[18,1]],
+    "upper_music":[[8,9],[8,12]],
+    "bedroom_balcony":[[3,1]],
+    "suite_balcony":[[21,1]],
+    "attic_children":[[13,6],[17,6]],
+    "attic_spare":[[6,8],[6,7]],
+    "attic_helix":[[5,11],[5,13]],
+    "passage_wellroom":[[22,12],[22,13]],
+    "prison_ritual":[[3,11],[8,11]]
+  }
+}

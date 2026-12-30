@@ -1,0 +1,53 @@
+[
+  {
+    "op": "spawn",
+    "entity": {
+      "id": "clockwork",
+      "name": "风车座钟",
+      "desc": "小小的黄铜风车立在黑胡桃木钟壳上。",
+      "detail": "钟面没有数字。长短两根指针停在了同一刻。",
+      "kind": "prop",
+      "model": "assembly",
+      "room": "foyer",
+      "at": [0, 0],
+      "yaw": -36,
+      "block": true,
+      "parts": [
+        {"shape":"box","at":[0,0.065,0],"size":[0.82,0.13,0.53],"material":"wood","color":"462925"},
+        {"shape":"box","at":[0,0.16,0],"size":[0.74,0.06,0.49],"material":"metal","color":"b38b43"},
+        {"shape":"box","at":[0,0.69,0],"size":[0.68,1.04,0.42],"material":"wood","color":"764f32"},
+        {"shape":"box","at":[0,0.71,0.21],"size":[0.53,0.83,0.07],"material":"wood","color":"302624"},
+        {"shape":"cylinder","at":[0,0.88,0.26],"rotate":[90,0,0],"size":[0.47,0.045,0.47],"material":"metal","color":"e3b45c"},
+        {"shape":"cylinder","at":[0,0.88,0.293],"rotate":[90,0,0],"size":[0.413,0.034,0.413],"color":"ede0ba"},
+        {"shape":"rod","at":[0,0.88,0.32],"end":[0.145,0.93,0.32],"radius":0.012,"color":"402c26"},
+        {"shape":"rod","at":[0,0.88,0.32],"end":[-0.08,0.975,0.32],"radius":0.017,"color":"402c26"},
+        {"shape":"ball","at":[0,0.88,0.322],"size":[0.055,0.055,0.04],"material":"metal","color":"ad6b28"},
+        {"shape":"rod","at":[0,0.69,0.28],"end":[0.087,0.433,0.28],"radius":0.015,"material":"metal","color":"eab967"},
+        {"shape":"ball","at":[0.087,0.433,0.28],"size":[0.17,0.17,0.069],"material":"metal","color":"da9b43"},
+        {"shape":"box","at":[0,1.229,0],"size":[0.78,0.08,0.5],"material":"wood","color":"39241a"},
+        {"shape":"cylinder","at":[0,1.407,0],"size":[0.39,0.29,0.39],"taper":0.57,"material":"metal","color":"b88644"},
+        {"shape":"box","at":[0,1.553,0.18],"size":[0.584,0.074,0.046],"rotate":[0,0,40],"material":"metal","color":"f7c66a"},
+        {"shape":"box","at":[0,1.553,0.18],"size":[0.584,0.074,0.046],"rotate":[0,0,-50],"material":"metal","color":"f7c66a"},
+        {"shape":"ball","at":[0,1.553,0.218],"size":[0.083,0.083,0.055],"material":"metal","color":"682721"}
+      ],
+      "clues": [
+        {"key":"clock_dent","dc":11,"text":"摆锤背后有个星形的凹槽。",
+         "close_parts":[{"shape":"box","at":[0,0.42,0.245],"rotate":[0,0,45],"size":[0.063,0.063,0.016],"color":"c59346","material":"metal"}]}
+      ]
+    }
+  },
+  {
+    "op": "bind",
+    "id": "clockwork",
+    "key": "wind",
+    "command": {
+      "label":"拨动风叶",
+      "cost":"interact",
+      "seconds":4,
+      "ops":[
+        {"op":"perceive","id":"clockwork","range":15,"hearing":true,"text":"摆锤轻轻磕了一下。"},
+        {"op":"memory","id":"clockwork","text":"有人拨了风叶。"}
+      ]
+    }
+  }
+]

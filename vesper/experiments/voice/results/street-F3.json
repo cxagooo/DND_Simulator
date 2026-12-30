@@ -1,0 +1,10 @@
+{
+  "input": "7570ffc943105491a633db39950120df384c8a6a7c83098bb1802e5808155750",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 4.63,
+  "response": {
+    "reply": "女孩没再应你，蹲下来把索恩搂进了怀里。",
+    "ops_json": "[]"
+  }
+}

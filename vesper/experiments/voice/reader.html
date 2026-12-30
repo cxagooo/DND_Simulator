@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>同一幕，六种接法 · 暮影桌</title>
+<style>
+:root{--ink:#172d30;--muted:#526762;--soft:#e6eae2;--line:#c9cbc0;--accent:#8b402b;--paper:#f7f4ed;--white:#fffefa;--gold:#e9c598}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.68 system-ui,"Noto Sans CJK SC",sans-serif}
+body,button,select{font-family:system-ui,"Noto Sans CJK SC",sans-serif}button,select,summary{cursor:pointer}
+header{background:#173538;color:#fffaf2;border-bottom:4px solid var(--gold)}
+.wrap{max-width:1180px;margin:auto;padding:0 34px}
+header .wrap{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:27px;padding-bottom:24px}
+h1,h2,.text{font-family:"Noto Serif CJK SC","Songti SC",serif}
+h1{font-size:clamp(27px,4vw,38px);letter-spacing:.04em;margin:3px 0;line-height:1.4}
+label,small,.label{color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.04em}
+header small{color:var(--gold);letter-spacing:.13em}
+button,select{color:inherit;background:transparent;border:1px solid var(--line);padding:8px 13px;border-radius:6px;font-size:14px;font-weight:550}
+button:hover,select:hover{background:var(--soft);color:var(--ink)}
+button:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #c1773f;outline-offset:3px}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+nav,.tools,.group,.byline{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+nav button{border-color:#61817f}
+nav button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
+.tools,.byline{justify-content:space-between}.tools{margin:24px 0 16px}
+.tools select{max-width:calc(100vw - 140px);background:#fffdf7;font-size:15px}
+#prompt{border-top:1px solid var(--line);padding:16px 0 18px}
+#prompt p,.line{margin:4px 0;font-size:15px}
+.line{color:var(--muted)}.line span{font-size:12px;display:inline-block;min-width:48px;font-weight:bold}
+#spoken{margin-top:15px;border-left:3px solid var(--accent);padding:2px 16px}
+#spoken b{display:block;color:var(--accent);font-size:13px}
+.text{font-size:18px;line-height:1.88;white-space:pre-wrap;overflow-wrap:anywhere}
+#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+article{padding:18px 22px;border:1px solid #ddddd1;border-radius:9px;background:var(--white);display:flex;flex-direction:column;gap:10px}
+article.selected{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.whole .turn+.turn{border-top:1px solid #e2e2d8;padding-top:10px}
+.whole .turn .line{font-size:14px;color:var(--accent)}
+.whole .turn .text{font-size:17px}
+article button{color:var(--accent);border-color:transparent;padding:5px 8px;font-size:13px}
+article button[aria-pressed=true]{background:#8b402b;border-color:transparent}
+article details{margin-top:auto}article summary{font-size:13px;color:var(--muted)}
+#results{margin:24px 0 0;font-size:14px;border-top:1px solid var(--line);padding-top:14px}
+#skills article{display:block;margin-top:15px;padding:20px 30px}
+#skills h2{margin:0 0 12px}
+#skills p{margin:9px 0;max-width:880px}
+footer{padding:14px 0 36px;color:var(--muted);font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:735px){.wrap{padding:0 17px}header .wrap{padding-top:19px;padding-bottom:17px}
+button,select{padding:7px 10px}nav{gap:6px}nav button{font-size:13px}
+#cards{grid-template-columns:1fr}article{padding:14px 16px}.text{font-size:17px}.tools{margin:16px 0 11px}.line{font-size:14px}}
+</style>
+<header><div class="wrap">
+  <div><small>暮影桌　 /　主持对白实测</small><h1>同一幕，六种接法</h1></div>
+  <nav aria-label="题组"><button data-g="street">雾街连演</button><button data-g="long">长对话</button><button data-g="final">新场景</button><button data-g="dev">开发题</button><button data-g="skills">读 Skill</button></nav>
+</div></header>
+<main class="wrap">
+<div id="play">
+  <div class="tools">
+    <div class="group" id="jump"><button id="prev" aria-label="上一题">←</button><select id="scene" aria-label="切换场景"></select><button id="next" aria-label="下一题">→</button></div>
+    <div class="group"><select id="run" aria-label="采样轮次"><option value="0">第一轮</option><option value="1">第二轮</option></select><button id="whole">整段阅读</button><button id="blind">隐藏版本</button></div>
+  </div>
+  <div id="prompt" aria-live="polite"></div>
+  <div id="cards"></div>
+  <div id="results"></div>
+</div>
+<div id="skills" hidden></div>
+<footer>GPT-6.3 Astra · xhigh　每条均为原始回复。偏好记录仅在当前页面有效，刷新后清空。页面离线可用。</footer>
+</main>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id);
+let group='street', index=0, hide=false, full=false;
+const versions=['D','F','C','E','A','B'];
+const modes={D:'default',F:'continuity',C:'intent',E:'ensemble',A:'classic'};
+const picks={},orders={};
+function put(parent,tag,txt='',cls=''){
+ const child=document.createElement(tag);child.textContent=txt;child.className=cls;parent.append(child);return child
+}
+function line(parent,name,text){
+ const row=put(parent,'div','','line');put(row,'span',name);row.append(document.createTextNode(text))
+}
+function pressed(btn,val){btn.setAttribute('aria-pressed',String(val))}
+function draw(){
+ document.querySelectorAll('nav button').forEach(b=>pressed(b,b.dataset.g===group));
+ const skills=group==='skills';el('skills').hidden=!skills;el('play').hidden=skills;
+ if(skills)return;
+ const street=group==='street', run=street?0:Number(el('run').value), titles=data.titles[group];
+ const block=data[group], items=street?block.replies:block.replies[run],whole=street&&full;
+ const id=whole?'whole':group+'-'+index+'-'+run;
+ const orderId=street?'street':id;
+ el('jump').hidden=whole;el('whole').hidden=!street;
+ el('whole').textContent=whole?'逐句对照':'整段阅读';pressed(el('whole'),whole);
+ el('scene').replaceChildren();titles.forEach((name,i)=>el('scene').add(new Option(String(i+1).padStart(2,'0')+'　'+name,i)));
+ el('scene').selectedIndex=index;el('run').hidden=street;
+ el('blind').textContent=hide?'揭晓版本':'隐藏版本';pressed(el('blind'),hide);
+ const box=el('prompt');box.replaceChildren();
+ const speak=street?block.turns[index]:block.scenes[index][2];
+ if(street){
+    put(box,'small',whole?'开场相同。每轮都沿用本版的上文，岚舟说的话始终相同。':index?'各版只接自己的上文，展开卡片可回看。':'相同的开场，交给原主持和五版 Skill。');
+    if(whole||!index)block.seed.forEach(([p,d])=>{line(box,'岚舟',p);line(box,'DM',d)});
+ }else{
+    const [intro,events,,facts]=block.scenes[index];
+    put(box,'p',intro);events.forEach((s,i)=>line(box,i%2?'岚舟':'DM',s));
+    if(Array.isArray(facts))line(box,'结算',facts.join(' '));
+    else if(facts)line(box,'工具','可调用开门。调用后由规则引擎处理。');
+ }
+ if(!whole){
+   const quote=put(box,'div','','text');quote.id='spoken';put(quote,'b','玩家 · 岚舟');quote.append(document.createTextNode(speak));
+ }
+ const cards=el('cards');cards.replaceChildren();cards.classList.toggle('whole',whole);
+ if(!orders[orderId]){
+   const keys=versions.slice();
+   if(hide){for(let i=keys.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[keys[i],keys[j]]=[keys[j],keys[i]]}}
+   orders[orderId]=keys
+ }
+ orders[orderId].forEach((k,pos)=>{
+    const pick=picks[id]===k;
+    const card=put(cards,'article','',pick?'selected':'');
+    const top=put(card,'div','','byline');
+    put(top,'span',hide?'回应 '+(pos+1):k+'　'+data.names[k]+(k==='D'?' · 默认':''),'label');
+    const vote=put(top,'button',pick?'✓ 已选中':whole?'我选这段':'我选这句');
+    pressed(vote,pick);
+    vote.onclick=()=>{if(pick)delete picks[id];else picks[id]=k;draw();el('cards').children[pos].querySelector('button').focus({preventScroll:true})};
+    if(whole){
+       block.turns.forEach((s,i)=>{
+          const turn=put(card,'div','','turn');line(turn,'岚舟',s);put(turn,'div',items[k][i],'text')
+       })
+    }else put(card,'div',items[k][index],'text');
+    if(street&&(whole||index===2)&&k==='B'&&!hide)put(card,'small','这一版实际调用了玩家移动工具，团志只显示移动结果。');
+    if(street&&!whole&&index){
+       const details=put(card,'details');put(details,'summary','回看这版上文');
+       block.seed.forEach(([p,d])=>{line(details,'岚舟',p);line(details,'DM',d)});
+       for(let i=0;i<index;i++){line(details,'岚舟',block.turns[i]);line(details,'DM',items[k][i])}
+    }
+ });
+ const votes=Object.values(picks);
+ el('results').textContent=hide?'已选 '+votes.length+' 题。揭晓后可查看偏好。':(votes.length?'你的选择　'+Object.keys(data.names).map(k=>data.names[k]+' '+votes.filter(v=>v===k).length).join('　'):'可以先隐藏版本，再选一句你愿意在桌上听见的回应。');
+}
+function move(delta){const n=data.titles[group].length;index=(index+n+delta)%n;draw()}
+el('prev').onclick=()=>move(-1);el('next').onclick=()=>move(1);
+el('whole').onclick=()=>{full=!full;draw()};
+el('scene').onchange=e=>{index=Number(e.target.value);draw()};el('run').onchange=draw;
+el('blind').onclick=()=>{hide=!hide;if(hide)for(const id in orders)delete orders[id];draw()};
+document.querySelectorAll('nav button').forEach(btn=>btn.onclick=()=>{group=btn.dataset.g;index=0;draw()});
+for(const key of versions){
+ const raw=data.skills[key];
+ const card=put(el('skills'),'article');put(card,'h2',key+'　'+data.names[key]);
+ put(card,'small',key==='B'?'仅作对照。连演时曾把劝说判成移动。':'./run --lobby --voice '+modes[key]);
+ if(!raw)put(card,'p','只保留暮影桌原有的裁定协议，不附加对白指导。');
+ raw.split('\n').slice(1).filter(Boolean).forEach(s=>put(card,'p',s.replaceAll('**','')))
+}
+draw();
+</script></html>

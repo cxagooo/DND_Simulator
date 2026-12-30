@@ -1,0 +1,10 @@
+{
+  "input": "7033ece88d1fb98dd11e3177b8e472d43c109d3fab0c8221dca65d46980e7d47",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 5.91,
+  "response": {
+    "reply": "女孩朝你点了点头，抬眼望向砖宅的三楼。索恩在她怀里抽噎了一声，她又低下头来，轻轻拍着他的背。",
+    "ops_json": "[]"
+  }
+}

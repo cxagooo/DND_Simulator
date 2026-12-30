@@ -1,0 +1,10 @@
+{
+  "input": "a13650b4585b9f43cb0717e3e9e77087dee32f804bf7bfa7798bb36cd54026d7",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 7.85,
+  "response": {
+    "reply": "女孩埋着头摇了摇。男孩抽噎着揪住她的袖口，她把手覆在他的小手上，低声哄着他。",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

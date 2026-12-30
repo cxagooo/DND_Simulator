@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0c161b">
+  <title>暮影桌 · Vesper</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body data-phase="boot">
+  <main id="table">
+    <section id="stage" aria-label="三维团桌">
+      <div class="velvet" aria-hidden="true"></div>
+      <canvas id="scene" aria-label="三维场景，拖动旋转，滚轮缩放"></canvas>
+      <div id="labels"></div>
+      <div id="hud" hidden>
+        <header id="location"></header>
+        <nav id="camera" aria-label="视角与地图"></nav>
+        <div id="party"></div>
+        <div id="order"></div>
+        <section id="selection" class="panel" hidden></section>
+        <div id="intent" hidden></div>
+        <div id="ticket" class="panel" hidden></div>
+        <div id="toolbar"></div>
+      </div>
+      <div id="hover" hidden></div>
+      <div id="dice" hidden></div>
+      <aside id="detail" class="panel" hidden></aside>
+    </section>
+    <aside id="journal" class="panel" hidden>
+      <header><h2>团志</h2><span id="status"></span><button data-act="journal" class="bare">完整团志</button></header>
+      <div id="lines" role="log" aria-label="玩家与 DM 的发言"></div>
+      <div id="compose">
+        <textarea id="message" aria-label="宣告" autocapitalize="off" spellcheck="false" rows="3" placeholder="描述行动，或点击地图与动作拟稿…"></textarea>
+        <footer><small id="hint"></small><button id="send" data-act="send" class="primary">发送</button></footer>
+      </div>
+    </aside>
+  </main>
+  <section id="entrance" hidden></section>
+  <dialog id="modal" class="panel"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <div id="loading"><img src="/mark.svg" alt=""><span>正在布置团桌…</span></div>
+  <noscript>请启用 JavaScript 和 WebGL 2 以使用暮影桌。</noscript>
+</body>
+</html>

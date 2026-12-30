@@ -1,0 +1,7 @@
+interface:
+  display_name: "暮影桌主持"
+  short_description: "在 Godot 或 Three.js 团桌备团、裁定多人宣告、布景与复盘"
+  brand_color: "#14685E"
+  default_prompt: "使用 $vesper-dm 接手暮影桌，核对当前玩家的视角和收件箱，再继续主持。"
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,4 @@
+interface:
+  display_name: "暮影桌引擎调整"
+  short_description: "为暮影桌两种客户端设计可实时装载的新造型、穿戴效果和动画"
+  default_prompt: "使用 $vesper-engine 为指定棋子设计可复用的造型与动画，先验证再交给主持。"

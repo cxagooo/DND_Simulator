@@ -1,0 +1,10 @@
+{
+  "input": "85970cd85b3fc1cee687e14369b8521c1ec926c9a1b29906416497cdb2362de2",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 12.22,
+  "response": {
+    "reply": "「你干吗说我是幽灵呀？」女孩把弟弟往身后拉了拉。「我不去！我跟你进去了，谁陪索恩啊？」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "input": "8ff8fe928fadb8be0ac631db1b7035f57a42f59c3a89b712e6cea91134019b6a",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 9.19,
+  "response": {
+    "reply": "女孩这才抬起头来。「我有两个弟弟呀。这是索恩，瓦尔特是我们俩的小弟弟。他还在三楼的婴儿房里。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

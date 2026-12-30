@@ -1,0 +1,10 @@
+{
+  "input": "48a4c89fa52422766c67f37e8d16c934f9dbd43b14ae48cc9b983bb985919a86",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 8.22,
+  "response": {
+    "reply": "女孩摇了摇头，没再接话。她把脸颊贴在索恩头顶，一下一下地轻拍着他的背。",
+    "ops_json": "[]"
+  }
+}

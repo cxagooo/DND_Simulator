@@ -1,0 +1,10 @@
+{
+  "input": "03737bea3ec7448edc57b0d78ad4ad83324ebcb182c5a07ec0fddc1130995e22",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 5.81,
+  "response": {
+    "reply": "女孩朝你点了点头，又低下头去，轻轻拍着索恩的背。",
+    "ops_json": "[]"
+  }
+}

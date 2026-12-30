@@ -1,0 +1,10 @@
+{
+  "input": "deb606132a74d6af528f1169880c736d4a5b663b44cc51143150223b75fd9ffd",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 8.91,
+  "response": {
+    "reply": "「可我刚答应索恩要陪他的呀。你去保护瓦尔特吧，他还是个小宝宝呢。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

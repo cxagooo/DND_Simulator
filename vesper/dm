@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Command line for the trusted host. There is no TCP endpoint for this API."""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import time
+from server.primitives import RuleError
+from server.store import DEFAULT, Table, campaign, dumps
+from server.tools import host_call, serve_stdio, validate, compose
+from server.world import load_module
+from server.render import MODES
+
+def argument(src):
+    if src=="-":
+        return json.load(sys.stdin)
+    if src.startswith("@"):
+        return json.loads(Path(src[1:]).read_text(encoding="utf-8"))
+    return json.loads(src)
+
+def main():
+    cli=argparse.ArgumentParser(description="暮影桌 · 主持工具。JSON 支持字符串、@文件、- 标准输入。")
+    cli.add_argument("-t","--table",default=os.getenv("VESPER_TABLE","house"))
+    cli.add_argument("-c","--compact",action="store_true")
+    sub=cli.add_subparsers(dest="tool",required=True)
+    for name in ("catalog","status","inbox","invite","mcp","sync","agent"):
+        sub.add_parser(name)
+    sub.add_parser("character").add_argument("player")
+    sub.add_parser("notes").add_argument("--player")
+    new=sub.add_parser("init")
+    new.add_argument("--module",default=DEFAULT)
+    new.add_argument("--start")
+    sub.add_parser("validate").add_argument("module",nargs="?",default=DEFAULT)
+    builder=sub.add_parser("compose")
+    builder.add_argument("--module",default=DEFAULT)
+    builder.add_argument("--out",required=True)
+    builder.add_argument("overlays",nargs="+",type=argument)
+    sub.add_parser("backup").add_argument("path")
+    sub.add_parser("renew").add_argument("player")
+    sub.add_parser("wait").add_argument("--seconds",type=int,default=90)
+    sub.add_parser("view").add_argument("player")
+    photo=sub.add_parser("frame",help="另行渲染一次席位快照，不操作玩家窗口")
+    photo.add_argument("player")
+    photo.add_argument("--renderer",choices=("godot","web"),help="选择 Godot 或 Three.js 快照")
+    photo.add_argument("--mode",choices=MODES,default="board")
+    photo.add_argument("--target")
+    photo.add_argument("--grid",action="store_true")
+    photo.add_argument("--labels",action="store_true")
+    photo.add_argument("--yaw",type=int)
+    photo.add_argument("--ops",type=argument,help="渲染前只在副本试用本批操作")
+    photo.add_argument("--out",type=Path,required=True)
+    recap=sub.add_parser("recap")
+    recap.add_argument("player")
+    recap.add_argument("--after",type=int,default=0)
+    recap.add_argument("--text",action="store_true",help="输出可直接阅读的文字团志摘要")
+    w=sub.add_parser("world")
+    w.add_argument("--room")
+    w.add_argument("--id")
+    w.add_argument("--all",action="store_true")
+    seen=sub.add_parser("witnesses")
+    seen.add_argument("id")
+    seen.add_argument("--range",type=int,default=30)
+    seen.add_argument("--hearing",action="store_true")
+    seen.add_argument("--blind",action="store_true")
+    h=sub.add_parser("journal")
+    h.add_argument("--player")
+    h.add_argument("--after",type=int,default=0)
+    h.add_argument("--limit",type=int,default=100)
+    for name in ("apply","simulate","play","preview","roll","reply","resolve"):
+        p=sub.add_parser(name)
+        if name in ("apply","simulate"):
+            p.add_argument("ops",type=argument)
+            p.add_argument("--actor")
+        elif name=="resolve":
+            p.add_argument("id")
+            p.add_argument("cmd",type=argument)
+        elif name=="reply":
+            p.add_argument("id")
+            p.add_argument("text")
+            p.add_argument("--to")
+            p.add_argument("--ops",type=argument,default=[])
+            p.add_argument("--approve",action="store_true",help="按玩家原宣告执行待裁定指令")
+        elif name=="roll":
+            p.add_argument("expr")
+            p.add_argument("--mode",type=int,default=0)
+            p.add_argument("--to",default="gm")
+        else:
+            p.add_argument("player")
+            p.add_argument("cmd",type=argument)
+        p.add_argument("--rev",type=int)
+        p.add_argument("--uid")
+    a=cli.parse_args()
+    t=Table(campaign(a.table))
+    if a.tool=="mcp":
+        return serve_stdio(t)
+    if a.tool=="validate":
+        value=validate(a.module)
+    elif a.tool=="compose":
+        value=compose(a.module,a.overlays,a.out)
+    elif a.tool=="init":
+        validate(a.module)
+        t.create(load_module(a.module,a.start),module=json.loads(Path(a.module).read_text(encoding="utf-8")))
+        value=host_call(t,"status",{})
+    elif a.tool=="backup":
+        t.export(a.path)
+        value={"path":a.path}
+    elif a.tool=="frame":
+        if a.out.exists() or a.out.suffix.lower()!=".png":
+            raise RuleError("请指定一个未占用的 PNG 路径")
+        value=host_call(t,"frame",vars(a))
+        a.out.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        with a.out.open("xb") as fp:
+            os.chmod(a.out,0o600)
+            fp.write(value.pop("png"))
+        value["path"]=str(a.out)
+    elif a.tool in ("renew","invite"):
+        value={"invite":t.invite() if a.tool=="invite" else t.renew(a.player)}
+    elif a.tool=="wait":
+        until=time.monotonic()+min(3600,max(a.seconds,1))
+        while not (value:=host_call(t,"inbox",{})) and time.monotonic()<until:
+            time.sleep(.65)
+    else:
+        value=host_call(t,a.tool,vars(a))
+    if a.tool=="recap" and a.text:
+        print(value["text"])
+    else:
+        print(dumps(value) if a.compact else json.dumps(value,ensure_ascii=False,indent=2))
+
+if __name__=="__main__":
+    try:
+        main()
+    except (RuleError,ValueError,OSError,TypeError,KeyError,IndexError,AttributeError) as er:
+        print(dumps({"error":str(er)}),file=sys.stderr)
+        sys.exit(2)

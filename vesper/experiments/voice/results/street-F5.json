@@ -1,0 +1,10 @@
+{
+  "input": "5752e8f772173976b93cd0f10b5d5c9ad64029b2ce872b91f3b6580e78690d34",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 5.05,
+  "response": {
+    "reply": "索恩偎在姐姐怀里，抽泣声渐渐轻了。",
+    "ops_json": "[]"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "input": "4898e94c0032626c8db302999ba5cc36afc64250050ef53ad34db2b6ae9252e5",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 12.19,
+  "response": {
+    "reply": "「我答应陪着索恩了。」女孩轻轻拍着弟弟的背，抬眼望向你。「你去保护瓦尔特，好不好？他还是个小宝宝，自己跑不了呀。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

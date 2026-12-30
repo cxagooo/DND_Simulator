@@ -1,0 +1,10 @@
+.tools/
+.local/
+dist/
+.godot/
+__pycache__/
+*.pyc
+*.gd.uid
+*.gdshader.uid
+*.import
+.DS_Store

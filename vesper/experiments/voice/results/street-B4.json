@@ -1,0 +1,10 @@
+{
+  "input": "c381e2b8945acb9a8c2cd962f57c8211c4226c3e01ec6265fdf917f602805b57",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 10.18,
+  "response": {
+    "reply": "「我有两个弟弟呀。」女孩轻轻拍了拍索恩的肩膀。「我说的是瓦尔特。他还是个小宝宝呢，应该还在三楼的婴儿房里。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

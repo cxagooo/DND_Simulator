@@ -1,0 +1,10 @@
+{
+  "input": "36399bb7c22fb2fed58877277198bd83b96a7ede89cdb21206449edbab773e5d",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 5.88,
+  "response": {
+    "reply": "你走了二十五尺。",
+    "ops_json": "[]"
+  }
+}

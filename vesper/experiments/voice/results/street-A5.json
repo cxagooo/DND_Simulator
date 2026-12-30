@@ -1,0 +1,10 @@
+{
+  "input": "09212e78214743ec69b0d4b225b3afe651cf6340e2e504c5ad563d3e546b1eb9",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 6.45,
+  "response": {
+    "reply": "女孩牵着索恩的手，静静地望着你。三十尺外，砖宅的铁栅门虚掩着，门廊里一片昏暗。你接下来打算怎么做？",
+    "ops_json": "[]"
+  }
+}

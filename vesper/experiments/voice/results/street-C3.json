@@ -1,0 +1,10 @@
+{
+  "input": "bc6d4dcbc6a6a25243bbb8a37bcfd0980cfb5a904b31ac8cd07d3aeefefcd3a7",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 9.49,
+  "response": {
+    "reply": "女孩没应声。她把下巴轻轻搁在弟弟头顶，搂着他，一下一下地拍着他的背。",
+    "ops_json": "[]"
+  }
+}

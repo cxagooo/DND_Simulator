@@ -1,0 +1,143 @@
+"""Run real Chromium on disposable tables with a deterministic DM, never Codex."""
+import argparse
+from contextlib import ExitStack, contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+from urllib.parse import urlencode
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from server.httpd import Host
+from server.store import DEFAULT, ROOT, Table
+from server.world import load_module
+from server.primitives import Dice
+from tools.test_host import serve,play
+
+def decide(pid,text):
+    if "打开彩玻璃双开门" in text:
+        return play("open",target="foyer_hall")
+    if "关上通往前厅的门" in text:
+        return play("close",target="hall_foyer")
+    if "打开短廊的门" in text:
+        return play("open",target="hall_kitchen")
+    match=re.search(r"走到(红石大厅|厨房)的第 (\d+) 列第 (\d+) 行",text)
+    if match:
+        return play("move",room="hall" if match[1]=="红石大厅" else "kitchen",at=[int(match[2])-1,int(match[3])-1])
+    if "翻个跟头" in text:
+        return "投一次体操。",dict(op="check",label="体操检定",dc=11,expr="1d20+1",
+                  mode=0,success="站稳了。",failure="摔坐在地。")
+    if "投掷 1d20" in text:
+        return play("roll",expr="1d20")
+    if "施放光亮术" in text:
+        return play("light")
+    if "木衣柜" in text:
+        return play("open",target="wardrobe")
+    if "穿衣镜" in text:
+        return play("inspect",target="mirror")
+    if "单扇木门" in text:
+        return play("open",target="bedroom_nursery")
+    if "为先攻投骰" in text:
+        return play("answer",choice="roll")
+    if "施放圣火术" in text:
+        return play("flame",target="shade")
+    if "结束回合" in text:
+        return play("end")
+    if text=="我原地等一等。":
+        return "屋里静了下来。",None
+    if text=="我只是在试试。":
+        return "没什么动静。",None
+    raise AssertionError(text)
+
+@contextmanager
+def example(path,start,draws):
+    counter=iter(draws)
+    table=Table(path/"table.sqlite",Dice(lambda sides:min(sides,next(counter,11))))
+    table.create(load_module(DEFAULT,start))
+    tokens=[table.invite() for _ in range(3)]
+    table.join(tokens[0],role=0)
+    table.join(tokens[1],role=1)
+    host=Host(table,bridge="codex")
+    url="http://127.0.0.1:"+str(host.server_port)+"/"
+    Thread(target=host.serve_forever,daemon=True).start()
+    finish=serve(table,decide,interrupt_once="我原地等一等。")
+    try:
+        yield table,dict(url=url,authed=url+"#"+urlencode({"seat":tokens[:2]},doseq=True),guest=tokens[2])
+    finally:
+        host.shutdown()
+        host.server_close()
+        finish()
+
+@contextmanager
+def launcher(tmp,packed=False):
+    env={k:v for k,v in os.environ.items() if not k.startswith(("VESPER_","GODOT_","PYTHONPATH"))}
+    env.update(VESPER_TABLES=str(tmp/"lobby"),PYTHONUNBUFFERED="1")
+    cwd=ROOT
+    entry=["run","--web"]
+    if packed:
+        from zipfile import ZipFile
+        from tools.web_pack import bundle
+        with ZipFile(bundle(tmp/"release.zip")) as z:
+            z.extractall(tmp)
+        cwd=tmp/"vesper-web"
+        entry=["启动网页.py"]
+    args=[sys.executable,*entry,"--manual","--no-open","--port","0"]
+    proc=subprocess.Popen(args,env=env,cwd=cwd,stdout=subprocess.PIPE,text=True)
+    try:
+        link=next(line.strip() for line in proc.stdout if line.startswith("http://"))
+        yield link
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+        proc.stdout.close()
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--out",type=Path,default=ROOT/".local"/"qa")
+    parser.add_argument("--full",action="store_true",help="also render each room and all public models")
+    parser.add_argument("--only",choices=["hall","bedroom","lobby","gallery"])
+    args=parser.parse_args()
+    args.out.mkdir(parents=True,exist_ok=True)
+    with TemporaryDirectory(prefix="vesper-chrome-") as td, ExitStack() as stack:
+        td=Path(td)
+        lobby=stack.enter_context(launcher(td,args.full))
+        hall,a=stack.enter_context(example(td/"hall","foyer",[16,15]))
+        bedroom,b=stack.enter_context(example(td/"bedroom","bedroom",[20,20,2,20,1,18,7,2,4]))
+        spec=dict(only=args.only,foyer=a,bedroom=b,lobby=lobby,out=str(args.out.resolve()))
+        if args.full or args.only=="gallery":
+            from server.game import Game
+            from server.catalog import MODELS
+            from tools.open_levels import boards
+            spec["boards"]=[view for _,view in boards()]
+            dice=Dice(lambda n:n)
+            spec["rolls"]=[dice.roll(f"1d{n}") for n in (4,6,8,10,12,20,100)]
+            spec["rolls"].append(dice.roll("1d20+4",1))
+            g=Game(load_module(DEFAULT))
+            g.add_player(role=0)
+            spec["rooms"]=[]
+            for room in g.rooms:
+                player=g.player("p1")
+                player.update(room=room,at=g.free_at(room,[3,3]),visited=[room])
+                spec["rooms"].append(g.view("p1"))
+            spec["models"]=MODELS
+        cp=subprocess.run(["node","tools/web.cjs"],input=json.dumps(spec),text=True,cwd=ROOT,timeout=330)
+        if cp.returncode:
+            raise SystemExit(cp.returncode)
+        if args.only:
+            print("WEB TEST PASSED · "+args.only)
+            return
+        a=hall.state()
+        assert a["things"]["p1"]["room"]=="hall"
+        assert not a["things"]["foyer_hall"]["open"]
+        assert a["things"]["hall_kitchen"]["open"]
+        assert len([q for q in a["inbox"] if q.get("check")])==1
+        assert all(q["state"]!="open" for q in a["inbox"])
+        assert bedroom.state()["things"]["wardrobe"]["open"]
+        print("WEB TEST PASSED · isolated temporary tables only")
+
+if __name__=="__main__":
+    main()

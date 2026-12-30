@@ -1,4 +1,21 @@
-# DND Simulator · 雾渡桥
+# DND Simulator
+
+## 暮影桌 Vesper · 死亡之屋
+
+在浏览器或 Godot 里开一张 1–4 人的三维团桌，由 Codex 主持。开门后可以直接看到相邻房间，点选动作会在同一输入框起草宣告。也可以直接写下自己的做法。
+
+从仓库根目录启动浏览器大厅。使用 Python 3.10 或更高版本，自动主持还需已登录的 Codex CLI，会消耗桌主额度。
+
+```sh
+cd vesper
+python3 run --web
+```
+
+[功能清单和使用说明](vesper/docs/quickstart.md) · [完整手册](vesper/README.md) · [玩家指南](vesper/docs/player.md) · [主持接口](vesper/docs/protocol.md)
+
+![开门后相连的两个房间](vesper/preview/web-open.png)
+
+## 雾渡桥原型
 
 用一段中文描述生成双层石桥地图，进入后可以拆桥、挖沟、搬运木料，或让 DM 给出行动建议。当前是单人原型，使用 Python 3 标准库和 Godot 4.5.1。默认离线运行。只有主动请求 GPT 建议时需要 API Key。
 

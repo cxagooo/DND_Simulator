@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Run the isolated verification suite. No running table, save or Codex login needed."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from server.catalog import MODELS
+from server.render import engine
+from server.store import ROOT
+from tools.death_house import rooms
+
+def main():
+    parser=argparse.ArgumentParser(description="验证暮影桌。默认离线，所有试验均使用独立团桌。")
+    parser.add_argument("--network",action="store_true",help="加测本机回环服务与四个独立客户端")
+    parser.add_argument("--full",action="store_true",help="含回环网络与实机渲染，Linux 需要 Xvfb")
+    parser.add_argument("--web",action="store_true",help="仅验证浏览器桌主包与 Three.js 实机，配合 --full 检查所有场景")
+    args=parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="vesper-check-") as td:
+        env={k:v for k,v in os.environ.items() if not k.startswith("VESPER_")}
+        env.update(VESPER_TABLES=td,XDG_DATA_HOME=td,XDG_CACHE_HOME=td,XDG_CONFIG_HOME=td)
+        if args.network or args.full or args.web:
+            env["VESPER_LOOPBACK"]="1"
+        def run(*cmd,limit=140):
+            print("\n▶"," ".join(cmd[:5]),"…" if len(cmd)>5 else "",flush=True)
+            cp=subprocess.run(cmd,env=env,cwd=ROOT,timeout=limit,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+            print(cp.stdout,flush=True)
+            if cp.returncode or "SCRIPT ERROR:" in cp.stdout or "\nERROR:" in cp.stdout:
+                raise SystemExit(cp.returncode or 1)
+        py=sys.executable
+        run(py,"dm","validate")
+        if args.web:
+            env["VESPER_RENDERER"]="web"
+            for name in ("test_floor","test_browser","test_network","test_web_pack","test_agent"):
+                run(py,"-m","unittest","discover","-s","tests","-p",name+".py")
+            run(py,"tools/web.py",*(["--full"] if args.full else []),limit=360)
+            run(py,"tools/frame.py")
+            if args.full:
+                run(py,"tools/web_frames.py",limit=320)
+            print("Three.js 验证通过。使用临时桌，没有调用外部模型。")
+            return
+        env["GODOT_BIN"]=engine()
+        run(py,"-m","unittest","discover","-s","tests")
+        run(env["GODOT_BIN"],"--headless","--path","client","-s","res://tests/compile.gd")
+        run(py,"tools/fixtures.py")
+        env["VESPER_QA"]=str(ROOT/".local"/"qa")
+        def gd(script,scenes):
+            run(env["GODOT_BIN"],"--headless","--path","client","-s","res://tests/"+script+".gd","--",*scenes)
+        gd("render",["room_"+k for k in rooms]+[f"display{i}" for i in range((len(MODELS)+11)//12)]+["clock_seen:clockwork"])
+        gd("continuous",[])
+        gd("render",["level_"+key for key in ("house","upper","landing","attic","vault","depths")])
+        gd("hud",["main4","bedroom","bedroom4:map","reprise:bag","reprise:routes","held:bag","physical:report","fog",
+                  "battle:attack","battle:spell","reprise:draft","reprise:roll","reprise:join","battle:select:shade","battle:doorway:bedroom_nursery","glass:inspect:mirror:focus",
+                  "shelf_seen:inspect:shelf","panel_seen:inspect:panel","locker_seen:inspect:locker","cradle_seen:inspect:cradle",
+                  "upper_servants_seen:inspect:upper_servants","clock_seen:inspect:clockwork","ivory_seen:inspect:ivory",
+                  *[f"dice{n}:receipt" for n in [4,6,8,10,12,20,100]]])
+        mode=["--gl"] if args.full else []
+        run(py,"tools/menu.py",*mode)
+        if args.network or args.full:
+            run(py,"tools/online.py",*mode)
+            run(py,"tools/peers.py")
+        if args.full:
+            run(py,"tools/frame.py")
+        print("验证通过。没有调用外部模型。")
+
+if __name__=="__main__":
+    main()

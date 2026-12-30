@@ -1,0 +1,10 @@
+{
+  "input": "f72678f4ab6be0ad3357f99dcb03686424f0c5c0fb306ddc9be42f3ea3368672",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 11.53,
+  "response": {
+    "reply": "「你才是幽灵呢！」女孩低下头，跟弟弟说话时声音又轻了下来。「别怕，索恩。姐姐不进去，就在这儿陪你。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

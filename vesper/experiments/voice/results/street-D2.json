@@ -1,0 +1,10 @@
+{
+  "input": "e3c63b3d68163aefe5ec2cd03dc7b29683343a10038c0e06df69a23e38244f00",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 11.34,
+  "response": {
+    "reply": "女孩犹豫了一会儿，低头去牵索恩的手。「那……我跟索恩陪你走到门廊。说好了，得等你看过，怪物真的不在了，我才进去。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

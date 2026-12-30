@@ -1,0 +1,10 @@
+{
+  "input": "9e4d533910c30b9969721debb8476b6db42f318adb41f43950af5da12fccb925",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 10.49,
+  "response": {
+    "reply": "「好嘛。索恩，牵紧姐姐。」男孩把布偶夹在胳膊底下，腾出一只手来。女孩牵住他，朝铁栅门那边转过身来。「你走前头。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

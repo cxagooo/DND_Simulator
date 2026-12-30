@@ -1,0 +1,10 @@
+{
+  "input": "cf93061f63312eeeee91a033a5ef90a03e97ab071f33ee553d90526cd1aef374",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "seconds": 7.91,
+  "response": {
+    "reply": "女孩牵起索恩的手，迟疑了一下，点点头。「好吧……你走前头，我们跟着你。说好了，只到门廊哦。」",
+    "ops_json": "[{\"op\":\"speak\"}]"
+  }
+}

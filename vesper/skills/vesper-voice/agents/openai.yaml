@@ -1,0 +1,4 @@
+interface:
+  display_name: "暮影桌 · 人物与对白"
+  short_description: "根据人物所知和意愿接续中文跑团对白，处理追问、沉默、转圜与收场"
+  default_prompt: "使用 $vesper-voice 根据在场人物的见闻和刚才的互动继续主持这一幕。"

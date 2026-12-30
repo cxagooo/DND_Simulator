@@ -1,0 +1,44 @@
+"""In-process DM fixture for the isolated Godot tests. No model credentials."""
+import threading
+from server.bridge import dispatch
+from server.store import dumps
+
+
+def serve(table,decide,*,interrupt_once=None):
+    failures=[]
+    stop=threading.Event()
+    def answer(data):
+        q=data["request"]
+        if q["channel"]=="outcome":
+            assert "error" not in q,q
+            return dict(reply=" ".join(q["facts"]) or "你留在原地。",ops_json="[]")
+        assert q["channel"]=="declare",q
+        text,op=decide(q["actor"],q["text"])
+        return dict(reply=text,ops_json=dumps([op] if op else []))
+    def run():
+        interrupted=False
+        while not stop.wait(.025):
+            for q in table.state()["inbox"]:
+                if q["state"]=="open" and not q.get("handoff"):
+                    try:
+                        if interrupt_once and not interrupted and q["text"]==interrupt_once:
+                            table.handoff(q["id"],"timeout")
+                            interrupted=True
+                            continue
+                        dispatch(table,q["id"],answer)
+                    except Exception as ex:
+                        failures.append(ex)
+                        print("DM fixture failed",repr(ex),flush=True)
+                        return
+    thread=threading.Thread(target=run,daemon=True)
+    thread.start()
+    def end():
+        stop.set()
+        thread.join(5)
+        if failures:
+            raise failures[0]
+    return end
+
+
+def play(verb,**fields):
+    return "",dict(op="play",command=dict(verb=verb,**fields))
