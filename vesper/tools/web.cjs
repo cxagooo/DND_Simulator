@@ -58,7 +58,7 @@ async function hall(browser){
   const p=await boot(browser,spec.foyer.authed);
   try{
     const requests=[];
-    p.on('request',r=>{if(r.method()==='POST')requests.push([new URL(r.url()).pathname,r.postDataJSON()]);});
+    p.on('request',r=>{if(r.method()==='POST')requests.push([new URL(r.url()).pathname,r.headers()['content-type']==='application/json'?r.postDataJSON():null]);});
     const b=p.locator('#message');
     assert.equal(await p.locator('input,textarea,[contenteditable=true]').count(),1);
     const rect=await b.boundingBox();
@@ -67,6 +67,20 @@ async function hall(browser){
     await effort.selectOption('medium');
     await p.waitForFunction(()=>document.querySelector('#effort:enabled')?.value==='medium');
     assert.deepEqual(requests.find(([path])=>path==='/effort')[1],{effort:'medium'});
+    const voice=p.locator('#dictation');
+    assert.equal(await voice.inputValue(),'whisper');
+    await p.keyboard.down('F8');
+    await shown(p,'#mic[data-state=recording]');
+    await p.waitForTimeout(650);
+    await p.keyboard.up('F8');
+    await p.waitForFunction(()=>document.querySelector('#message').value==='我听一听。');
+    await p.keyboard.down('F8');
+    await shown(p,'#mic[data-state=recording]');
+    await p.keyboard.press('Escape');
+    await p.keyboard.up('F8');
+    assert.equal(requests.filter(([path])=>path.startsWith('/transcribe/')).length,1);
+    assert.equal(await draft(p),'我听一听。');
+    await type(p,'');
     await play(p,'roll');
     assert.equal(await draft(p),'岚舟投掷 1d20。');
     await play(p,'light',null,{modifiers:['Shift','Control']});
@@ -79,15 +93,45 @@ async function hall(browser){
     assert.equal(requests.filter(([path])=>path==='/declare').length,0);
     log('one editor · Shift takes priority · undo and handwritten protection');
     await type(p,'留给自己的草稿');
+    await voice.selectOption('codex');
+    await p.locator('#mic').hover();
+    await p.mouse.down();
+    await shown(p,'#mic[data-state=recording]');
+    await p.waitForTimeout(650);
+    await p.keyboard.down('Control');
+    await p.mouse.up();
+    await p.keyboard.up('Control');
+    await text(p,'#lines','没什么动静。');
+    assert.equal(await draft(p),'留给自己的草稿');
+    assert.equal(requests.find(([path])=>path==='/declare')[1].text,'我只是在试试。');
+    assert.equal(await effort.inputValue(),'medium');
+    log('fake microphone · Whisper draft · Esc cancel · Codex direct send · effort unchanged');
     await play(p,'roll',null,{modifiers:['Control']});
     await shown(p,'#dice');
     await untilUpdated(p,'Shift');
     assert.equal(await draft(p),'留给自己的草稿');
     assert.deepEqual(Object.keys(requests.find(([path])=>path==='/declare')[1]).sort(),['rev','text','uid']);
+    let release;
+    const delayed=new Promise(resolve=>{release=resolve;});
+    await p.route('**/transcribe/codex',async r=>{
+      await delayed;
+      await r.fulfill({json:{ok:true,data:{text:'之前席位的语音'}}});
+    });
+    await p.keyboard.down('F8');
+    await shown(p,'#mic[data-state=recording]');
+    await p.waitForTimeout(500);
+    const submitted=p.waitForRequest('**/transcribe/codex');
+    await p.keyboard.up('F8');
+    await submitted;
     await p.keyboard.press('F2');
     await shown(p,'body.private #modal');
     await play(p,'seat','1');
     await text(p,'.self','琥珀');
+    const returned=p.waitForResponse('**/transcribe/codex');
+    release();
+    await returned;
+    await p.unroute('**/transcribe/codex');
+    await p.waitForTimeout(80);
     assert.equal(await effort.inputValue(),'medium');
     assert.equal(await draft(p),'');
     await p.keyboard.press('F2');
@@ -399,7 +443,7 @@ async function gallery(browser){
 
 async function main(){
   const executablePath=process.env.CHROMIUM_BIN||['/usr/bin/chromium','/usr/bin/google-chrome-stable'].find(f=>fs.existsSync(f));
-  const browser=await chromium.launch({executablePath,headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage']});
+  const browser=await chromium.launch({executablePath,headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
   try{
     if(spec.only==='mixed')await mixed(browser);
     if(!spec.only||spec.only==='hall')await hall(browser);

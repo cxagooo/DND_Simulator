@@ -5,6 +5,7 @@ export const face=i=>'<i class="face f'+Number(i)+'" aria-hidden="true"></i>';
 export const roles=['风暴牧师','荒原游侠','星象法师','盾卫'];
 export const badge=()=>'<img src="/mark.svg" alt="" class="crest">';
 const paths={
+ mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8',
  sword:'M8 15 19 4l2-1-1 5-10 10m-5-6 8 8M8 16l-5 5m0-3 3 3M9 17 19 6',
  flame:'M13 2c1 5-8 6-5 12-2-1-3-3-3-4-5 14 17 16 14 2-1-3-3-4-3-6-1 2-2 3-3 3 2-3 1-6 0-7ZM11 21c-3-3 1-5 1-8 0 2 5 5 1 8',
  bolt:'m14 2-10 12h7l-1 8 10-13h-8Z',

@@ -51,6 +51,14 @@ func _draw():
     var scale_factor=size.x/24.
     draw_set_transform(Vector2.ZERO,0.,Vector2.ONE*scale_factor)
     match icon:
+        "mic":
+            circ(12,5,3,0,PI,TAU)
+            line([9,5,9,11])
+            line([15,5,15,11])
+            circ(12,11,3,0,0,PI)
+            circ(12,11,7,0,0,PI)
+            line([12,18,12,22])
+            line([8,22,16,22])
         "cloud":
             line([5,14,3,13,2,10,4,7,7,7,8,4,11,3,15,4,17,8,20,8,22,10,22,13,20,14])
             line([7,13,17,13])

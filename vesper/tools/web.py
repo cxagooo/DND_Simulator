@@ -17,7 +17,7 @@ from server.httpd import Host
 from server.store import DEFAULT, ROOT, Table
 from server.world import load_module
 from server.primitives import Dice
-from tools.test_host import serve,play
+from tools.test_host import serve,play,fake_dictation
 
 def decide(pid,text):
     if "打开彩玻璃双开门" in text:
@@ -63,6 +63,7 @@ def example(path,start,draws):
     table.join(tokens[0],role=0)
     table.join(tokens[1],role=1)
     host=Host(table,bridge="codex")
+    host.dictation.transcribe=fake_dictation
     host.local_seats=tokens[:2]
     host.worker=SimpleNamespace(dm_effort="xhigh")
     url="http://127.0.0.1:"+str(host.server_port)+"/"

@@ -105,6 +105,27 @@ func run():
     var anchor=editor.get_global_rect()
     check(editors(ui)==1,"only one editor")
     var dialogue_size=ui.state.dialogue.size()
+    # Feed the real muted recorder a tone on the dummy device, never an actual microphone.
+    var sample=AudioStreamWAV.new()
+    sample.mix_rate=16000
+    sample.format=AudioStreamWAV.FORMAT_16_BITS
+    var signal_data=PackedByteArray()
+    signal_data.resize(32000)
+    for i in 16000:
+        signal_data.encode_s16(i*2,int(4000*sin(i*0.18)))
+    sample.data=signal_data
+    var buses=AudioServer.bus_count
+    for i in 2:
+        ui.dock.source.select(i)
+        ui.dock.voice.start("test",sample)
+        await create_timer(.55).timeout
+        ui.dock.voice.finish("test",false)
+        await until(func():return not ui.dock.voice.active,"dictation finished")
+    check(editor.text=="我听一听。\n我只是在试试。" and ui.state.dialogue.size()==dialogue_size,"both sources draft, no DM turn")
+    ui.dock.voice.start("test",sample)
+    ui.dock.voice.cancel()
+    check(AudioServer.bus_count==buses and not ui.dock.voice.active,"release recording on cancel")
+    ui.dock.clear_editor()
     editor.text="我原地等一等。"
     var effort=ui.dock.effort
     check(effort.visible and effort.selected==3,"host effort shown")

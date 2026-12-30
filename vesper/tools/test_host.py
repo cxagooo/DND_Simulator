@@ -3,6 +3,10 @@ import threading
 from server.bridge import dispatch
 from server.store import dumps
 
+def fake_dictation(source,pcm):
+    assert len(pcm)>=8000 and len(pcm)%2==0 and any(pcm)
+    return {"whisper":"我听一听。","codex":"我只是在试试。"}[source]
+
 
 def serve(table,decide,*,interrupt_once=None):
     failures=[]

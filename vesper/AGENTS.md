@@ -8,6 +8,8 @@
 
 ## 处理宣告
 
+- 玩家可在推理旁选 Whisper 或 Codex，按住麦克风或 F8 录入。松开追加草稿，Ctrl 直发，Shift 优先追加，Esc 取消。`POST /transcribe/whisper` 与 `POST /transcribe/codex` 只返回听写文字，最终按原有 `/declare` 处理。验证用临时桌 `python3 tools/online.py` 和 `python3 tools/web.py --only hall --out /tmp/vesper-voice-qa`，均使用模拟音频。
+
 - 遇到「主持处理出错」先核对在用服务，刷新浏览器不会替换 Python 进程。新版 Web 服务返回 `Vesper/2` 和 `dm_api=1`。确认旧服务已停且原桌空闲时，用 `./run --web -t 桌名 --reconnect` 保留原席位和待答请求。用临时桌执行 `python3 tools/web.py --only hall` 和 `python3 tools/agent_package.py` 验证新网页识别旧服务、切换后原请求重试和打包续团。
 
 - 人物对白见[口吻 Skill](skills/vesper-voice/SKILL.md)。自动主持从项目加载正文，不依赖全局技能目录。手动主持时只选一种口吻。备团可以用 `modules/voices/<模组编号>.json` 按地点和人物编号记录其能说出口的见闻、关系与信念。勿写后台真相或其他席位的隐私。验证用 `python3 tools/voice_replay.py` 在临时桌重放已保存的响应，见[同场试验](docs/voice.md)。

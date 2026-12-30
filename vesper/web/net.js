@@ -3,11 +3,12 @@ export class Failure extends Error{
   constructor(message,temporary=false){super(message);this.temporary=temporary;}
 }
 export async function post(path,body,token) {
-  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),9500);
+  const audio=body instanceof ArrayBuffer;
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),audio?75000:9500);
   try{
     const res=await fetch(path,{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
-      headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-      body:JSON.stringify(body),signal:abort.signal});
+      headers:{'Content-Type':audio?'application/octet-stream':'application/json','Authorization':'Bearer '+token},
+      body:audio?body:JSON.stringify(body),signal:abort.signal});
     const packet=await res.json();
     if(!res.ok||!packet.ok)throw new Failure(packet.error||'桌面暂时没有响应。',res.status>=500);
     return packet;

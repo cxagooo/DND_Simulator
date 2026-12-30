@@ -17,6 +17,19 @@ python3 run --web
 - **Codex 主持**需要桌主已登录的 Codex CLI。每桌有独立的长期会话。发言后，本团模组、原书正文、Skill、团志、笔记、人物卡和现场等资料会交给模型服务。主持和后台制作会使用桌主额度。可通过 `--model`、`--effort` 和 `--voice` 指定本次配置，或用 `--book` 和 `--dm-skill` 补充资料。参见[自动主持使用说明](agent.md)。
 - **本地主持**把宣告留在桌主的收件箱，等待桌主或本地 Codex 会话按[主持协议](protocol.md)处理。使用 `python3 dm -t 桌名 inbox` 查看。此模式可以离线开团。普通动作需要主持人回应。
 
+### 语音输入
+
+浏览器和 Godot 共用桌主的转写服务。操作见[玩家说明](player.md#语音输入)。更新后重启一次桌主程序。切换听写来源不改变主持的推理强度、会话或团志。程序不会把录音写入团桌存档。
+
+- Whisper 使用桌主机上的 `faster-whisper` 和本地模型。首次使用时加载，此后复用。环境已配置时直接使用。换电脑时可在桌主目录运行下列命令安装依赖并提前下载模型。也可设置 `VESPER_WHISPER_MODEL` 指向本地 faster-whisper 模型目录。
+- Codex 需要启用 Codex 主持、已登录的 CLI 和支持音频输入的模型。每段录音由独立临时会话转写，只能交付文字。所有席位都可使用，计入桌主额度。转写失败时不会自动换来源。
+
+```sh
+uv venv --python 3.12 .tools/dictation
+uv pip install --python .tools/dictation "faster-whisper==1.2.1"
+uv run --no-project --python .tools/dictation python -c "from faster_whisper.utils import download_model; download_model('large-v3')"
+```
+
 ### 常用启动方式
 
 网页显示「旧版主持」时，请在运行服务的终端按 Ctrl+C 停服，确认桌名后用 `python3 run --web -t 桌名 --reconnect` 接回空闲团桌。仅刷新网页无法更新内存里的主持程序。打开新终端打印的桌主链接，原宣告仍待处理时留空输入框点一次「重试」。

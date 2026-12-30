@@ -9,6 +9,7 @@ export function status(link){
   const v=link.state;
   if(!v)return;
   const manual=link.bridge!=='codex',reason=v.interruption||{};
+  $('dictation').querySelector('[value=codex]').disabled=manual;
   const pending=v.waiting>0;
   const retry=link.online&&!manual&&!link.legacyDM&&reason.retry&&!$('message').value.trim();
   const effort=$('effort');
@@ -30,8 +31,8 @@ export function status(link){
   }
   if(link.legacyDM)note='请重启桌主程序 · 刷新网页不会更新主持';
   if(!link.online)note=link.pending?'连接中断，正在核对回执':'连接中断，正在重连';
-  $('hint').textContent=note;
-  $('hint').className=pending||!link.online?'waiting':'';
+  $('hint').textContent=link.voiceNote||note;
+  $('hint').className=link.voiceNote||pending||!link.online?'waiting':'';
   return retry;
 }
 export function journal(v,initial=false) {

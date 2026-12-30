@@ -664,6 +664,16 @@ func _input(ev):
         drag=0
     if not dialogs or not state:
         return
+    if ev is InputEventKey:
+        if ev.keycode==KEY_ESCAPE and ev.pressed and dock.voice.active:
+            dock.voice.cancel()
+            get_viewport().set_input_as_handled()
+        elif ev.keycode==KEY_F8 and not ev.echo:
+            if ev.pressed and not dialogs.kind:
+                dock.voice.start("key")
+            elif not ev.pressed:
+                dock.voice.finish("key",ev.ctrl_pressed and not ev.shift_pressed)
+            get_viewport().set_input_as_handled()
     if ev is InputEventMouseMotion and not drag and is_instance_valid(hint):
         var hovered=get_viewport().gui_get_hovered_control()
         if hovered and hovered!=self:

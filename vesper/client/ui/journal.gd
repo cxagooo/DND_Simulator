@@ -21,8 +21,11 @@ var lines
 var editor:TextEdit
 var compose
 var count
-var more_btn
 var effort=OptionButton.new()
+var source=OptionButton.new()
+var voice=preload("res://ui/dictation.gd").new()
+var mic
+var mic_icon
 var send_btn
 var last_seq=-1
 var previous_text=null
@@ -34,20 +37,31 @@ func setup(owner_ui,net):
     client=net
     add_theme_stylebox_override("panel",T.box("101a1ff8","766145",10,1,0,14))
     T.rect(self,1,16,2,39,T.GOLD)
-    Icon.add(self,"book",19,20,26,T.GOLD,1.29)
-    T.label(self,"团志",55,12,65,41,22,T.WHITE,true)
-    lamp=T.rect(self,111,30,6,6,T.QUIET)
-    banner=T.label(self,"正在连接",124,15,74,35,13,T.MUTED)
-    more_btn=T.button(self,"完整团志",WIDTH-110,14,78,37,func():host.show_journal(),"bare",14)
+    var book=T.button(self,"团志",14,12,80,41,func():host.show_journal(),"bare",20,"完整团志")
+    book.alignment=HORIZONTAL_ALIGNMENT_RIGHT
+    Icon.add(book,"book",3,9,23,T.GOLD,1.29)
+    lamp=T.rect(self,104,30,6,6,T.QUIET)
+    banner=T.label(self,"正在连接",116,15,62,35,13,T.MUTED)
     for level in ["低","中","高","极高"]:
         effort.add_item("推理 "+level)
-    T.paint_button(effort)
-    effort.add_theme_font_override("font",T.font())
-    effort.add_theme_font_size_override("font_size",13)
-    effort.get_popup().add_theme_font_override("font",T.font())
+    source.add_item("Whisper")
+    source.add_item("Codex")
+    for choice in [effort,source]:
+        T.paint_button(choice)
+        choice.fit_to_longest_item=false
+        choice.clip_text=true
+        for state in ["normal","hover","pressed","disabled"]:
+            var box=choice.get_theme_stylebox(state)
+            box.content_margin_left=5
+            box.content_margin_right=3
+        choice.add_theme_font_override("font",T.font())
+        choice.add_theme_font_size_override("font_size",13)
+        choice.get_popup().add_theme_font_override("font",T.font())
+    source.tooltip_text="语音输入来源 · Whisper 在桌主机转写，Codex 将录音发给 OpenAI"
     effort.tooltip_text="主持推理强度，下一轮生效"
     effort.item_selected.connect(func(i):client.set_effort(EFFORTS[i]))
-    T.put(effort,self,273,18,83,29)
+    T.put(effort,self,176,18,86,29)
+    T.put(source,self,269,18,86,29)
     T.rect(self,18,62,WIDTH-36,1,T.EDGE)
     scroller=T.scroll(self,14,77,WIDTH-30,360)
     lines=T.group(scroller)
@@ -68,7 +82,13 @@ func setup(owner_ui,net):
     editor.gui_input.connect(on_key)
     editor.focus_entered.connect(func():compose.add_theme_stylebox_override("panel",T.box(T.DARK,T.GOLD,7)))
     editor.focus_exited.connect(func():compose.add_theme_stylebox_override("panel",T.box(T.DARK,"65553f",7)))
-    count=T.label(compose,"",14,107,229,34,13,T.QUIET)
+    count=T.label(compose,"",14,107,184,34,12,T.QUIET)
+    mic=T.button(compose,"",201,104,39,39,Callable(),"bare",16,"按住说话（F8），松开转写 · Ctrl 直发 · Esc 取消")
+    mic_icon=Icon.add(mic,"mic",9,9,21,T.GOLD)
+    add_child(voice)
+    voice.dock=self
+    mic.button_down.connect(func():voice.start("button"))
+    mic.button_up.connect(func():voice.finish("button",Input.is_key_pressed(KEY_CTRL) and not Input.is_key_pressed(KEY_SHIFT)))
     send_btn=T.button(compose,"发送",WIDTH-123,103,84,41,send_message,"gold",16,"Enter 发送")
     editor.text_changed.connect(update_status)
     resized.connect(reflow)
@@ -88,6 +108,7 @@ func clear_editor():
     update_status()
 
 func leave_seat():
+    voice.cancel()
     drafts[host.seat]=[editor.text,generated]
     clear_editor()
     T.clear(lines)
@@ -104,14 +125,20 @@ func update_status():
     var manual=client.bridge!="codex"
     var stalled=host.state.get("handoff",false)
     lamp.color=Color(T.TEAL if active else T.BRONZE)
-    more_btn.visible=not joining
+    source.visible=not joining
+    source.disabled=voice.active!=""
+    source.set_item_disabled(1,manual)
+    mic.visible=not joining
+    mic_icon.visible=not voice.working
+    mic_icon.ink=Color(T.RED if voice.active else T.GOLD)
+    mic_icon.queue_redraw()
+    mic.text="…" if voice.working else ""
     effort.visible=not joining and client.effort!=null
-    more_btn.position.x=193 if effort.visible else WIDTH-95
     if effort.visible:
         effort.select(EFFORTS.find(client.effort))
         if effort.selected==-1:
             effort.text="推理 默认"
-    banner.text="入桌" if joining else ("等待重连" if not active else ("本地主持" if manual else ("主持中断" if stalled else "Codex 主持")))
+    banner.text="入桌" if joining else ("等待重连" if not active else ("本地主持" if manual else ("主持中断" if stalled else "Codex")))
     send_btn.text="加入" if joining else ("重试" if can_retry() else "发送")
     send_btn.tooltip_text="让 Codex 继续原发言，保留已结算的结果" if can_retry() else "Enter 发送"
     editor.placeholder_text="粘贴地址和席位码" if joining else "描述行动，或点动作拟稿。Shift 追加，Ctrl 直发。"
@@ -132,7 +159,9 @@ func update_status():
             count.text+=" · 点重试继续" if can_retry() else " · 留空可重试"
         elif info.get("reason","")=="stale":
             count.text+=" · 等待桌主"
-    count.add_theme_color_override("font_color",Color(T.STRAW if pending else T.QUIET))
+    if voice.active:
+        count.text=source.text+" 听写中…" if voice.working else "录音中 · 松开转写 · Esc 取消"
+    count.add_theme_color_override("font_color",Color(T.STRAW if pending or voice.active else T.QUIET))
 
 func update_view(fresh=false):
     if fresh:

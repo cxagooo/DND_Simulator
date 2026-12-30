@@ -84,6 +84,27 @@ class WebHost(unittest.TestCase):
         self.assertEqual(h["Content-Encoding"],"gzip")
         self.assertEqual(raw,gzip.decompress(zipped))
 
+    def test_dictation_is_seat_scoped_and_never_declares(self):
+        from unittest.mock import patch
+        pcm=b"\x00\x06"*8000
+        def post(source,code,token=self.seat,data=pcm):
+            headers={"Authorization":"Bearer "+token,"Content-Type":"application/octet-stream"}
+            return json.loads(self.fetch("/transcribe/"+source,code,data=data,headers=headers)[1])
+        guest=self.table.invite()
+        before=self.table.state()
+        with patch("server.dictation.codex_text",return_value="你好。") as codex, \
+             patch.object(self.host.dictation,"whisper",return_value="你好。") as whisper:
+            post("codex",409)
+            self.host.bridge="codex"
+            post("codex",409,guest)
+            post("whisper",409,"invalid-seat")
+            post("codex",409,data=bytes(len(pcm)))
+            post("whisper",409,data=pcm[:200])
+            for name,fn in [("whisper",whisper),("codex",codex)]:
+                self.assertEqual(post(name,200)["data"],{"text":"你好。"})
+                fn.assert_called_once_with(pcm)
+        self.assertEqual(self.table.state(),before)
+
     def test_effort_is_host_only_and_does_not_change_game_state(self):
         from types import SimpleNamespace
         def post(token,path,status=200,**data):

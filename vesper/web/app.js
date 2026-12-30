@@ -47,7 +47,15 @@ class Tabletop {
       $('lines').scrollTop=$('lines').scrollHeight;
       hud.status(this.link);
     };
-    $('journal').querySelector('h2').insertAdjacentHTML('afterbegin',icon('book',21));
+    $('open-book').insertAdjacentHTML('afterbegin',icon('book',21));
+    // An already-running older host can serve this file but not the new module.
+    import('./dictation.js').then(({Dictation})=>{
+      this.dictation=new Dictation(this);
+    }).catch(()=>{
+      $('dictation').disabled=true;
+      $('mic').innerHTML=icon('mic',20);
+      $('mic').onclick=()=>this.toast('语音输入尚未加载，请重启桌主程序再刷新页面。');
+    });
     $('effort').onchange=async({target})=>{
       target.disabled=true;
       try{this.link.effort=(await this.link.read('/effort',{effort:target.value})).effort;}
@@ -83,6 +91,7 @@ class Tabletop {
   async changeSeat(index,role=0,name=''){
     const old=this.seat;
     if(this.v&&index===old){this.dialog.close();return;}
+    this.dictation?.cancel();
     if(this.v)this.drafts.set(old,{text:editor.value,generated:this.generated});
     this.seat=index;
     try{await this.link.join(this.tokens[index],role,name);}
@@ -268,7 +277,10 @@ class Tabletop {
       this.link.submit('/declare',{text});
       return;
     }
-    const next=combine(editor.value,this.generated,text,ev.shiftKey);
+    this.prefill(text,ev.shiftKey);
+  }
+  prefill(text,append,spoken=false){
+    const next=combine(editor.value,this.generated,text,append);
     if(textLength(next.text)>1500)return this.toast('一次最多 1500 字，原草稿已保留。');
     editor.focus({preventScroll:true});
     // Native edit transaction preserves undo for one appended action at a time.
@@ -277,7 +289,7 @@ class Tabletop {
     if(!document.execCommand?.('insertText',false,insert)||editor.value!==next.text)editor.value=next.text;
     editor.setSelectionRange(editor.value.length,editor.value.length);
     editor.scrollTop=editor.scrollHeight;
-    this.generated=next.generated;
+    this.generated=spoken?'':next.generated;
     hud.status(this.link);
   }
   send(){
@@ -351,8 +363,11 @@ class Tabletop {
     this.toast('请先选择物件。');
   }
   keys(ev){
-    if(ev.isComposing||ev.keyCode===229||ev.repeat||ev.target===$('effort'))return;
+    if(ev.isComposing||ev.keyCode===229||ev.repeat)return;
     const key=ev.key;
+    if(key==='Escape'&&this.dictation?.active){ev.preventDefault();this.dictation.cancel();return;}
+    if(key==='F8'&&this.v&&!this.dialog.kind){ev.preventDefault();this.dictation?.start('key');return;}
+    if(ev.target.tagName==='SELECT')return;
     if(ev.target===editor){
       if(key==='Enter'&&!ev.shiftKey){ev.preventDefault();this.send();return;}
       if(key==='Escape'){ev.preventDefault();editor.blur();return;}

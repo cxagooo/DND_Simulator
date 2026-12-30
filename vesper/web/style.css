@@ -133,11 +133,11 @@ body.inspecting #hud,body.inspecting #labels{display:none}
 #journal>header{display:flex;align-items:center;gap:13px;margin:0 17px;border-bottom:1px solid #8d774e82;min-height:64px;flex:none}
 #journal>header:before{content:"";position:absolute;height:37px;width:2px;left:0;background:#dea965}
 #journal>header h2{color:var(--gold);display:flex;align-items:center;gap:10px;font-size:20px}
-#journal>header button{font-size:13px;margin-left:auto;white-space:nowrap;padding:5px}
+#open-book{font:inherit;color:inherit;white-space:nowrap;padding:0}
 #journal>header:has(#effort:not([hidden])){gap:6px;white-space:nowrap}
-#effort{font:inherit;font-size:12px;background:#1b2a2e;color:var(--paper);border:1px solid var(--line);border-radius:5px;padding:3px;cursor:pointer}
-#effort:hover,#effort:focus-visible{border-color:var(--gold)}
-#status{color:#abb9b5;font-size:12px;display:flex;align-items:center;gap:7px}
+#journal select{font:inherit;font-size:12px;background:#1b2a2e;color:var(--paper);border:1px solid var(--line);border-radius:5px;padding:3px;cursor:pointer}
+#journal select:is(:hover,:focus-visible){border-color:var(--gold)}
+#status{color:#abb9b5;font-size:12px;display:flex;align-items:center;gap:6px;margin-right:auto}
 #status:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 7px #69e9be44}
 #status.interrupted:before{background:#ed936c}
 #lines{flex:1;overflow:auto;padding:18px 19px 4px;mask:linear-gradient(transparent,#000 10px,#000 calc(100% - 6px),transparent);overscroll-behavior:contain}
@@ -153,6 +153,10 @@ body.inspecting #hud,body.inspecting #labels{display:none}
 #compose footer{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-top:6px}
 #hint{font-size:12px;color:var(--muted)}
 #hint.waiting{color:var(--gold)}
+#mic{margin-left:auto;touch-action:none;-webkit-touch-callout:none}
+#mic[data-state=recording]{background:#512a27;color:#ff9983;border-color:#ce735d}
+#mic[data-state=working]{color:var(--teal);font-size:18px}
+body[data-phase=guest] :is(#mic,#dictation){display:none}
 #send{padding:8px 18px;min-width:78px;flex:none}
 #modal{max-height:90dvh;max-width:calc(100vw - 32px);width:645px;padding:0;outline:0;overflow:hidden}
 #modal[open]{display:flex;flex-direction:column}
@@ -233,8 +237,12 @@ body[data-phase=lobby] #table{display:block;margin-left:clamp(379px,32.5vw,526px
 body[data-phase=guest] #stage{background:radial-gradient(#0a141b55,#060f16dc),url(/art/family.png) center/cover}
 body[data-phase=guest] #scene,body[data-phase=guest] #journal>header button{display:none}
 body[data-phase=guest] .menu{left:calc((100% - var(--side))/2);transform:translate(-50%,-50%)}
+@media(min-width:801px) and (max-width:1390px){
+ #journal>header:has(#effort:not([hidden])) h2 svg{display:none}
+}
 @media(max-width:1160px){
  :root{--side:303px;--gap:10px;--bar:79px}
+ #journal select{padding-inline:1px}
  .actions{gap:4px;padding:8px}
  .action{width:clamp(49px,5vw,59px);font-size:12px;min-height:59px}
  .action svg{height:21px;width:21px}
@@ -253,7 +261,6 @@ body[data-phase=guest] .menu{left:calc((100% - var(--side))/2);transform:transla
  .compass{width:42px;height:42px}
  #journal>header{margin:0 12px;gap:10px}
  #journal>header h2{font-size:18px}
- #journal>header:has(#effort:not([hidden])) h2 svg{display:none}
  #lines{padding:15px 14px 3px}
  #compose{margin:10px;padding:10px}
 }
@@ -265,7 +272,7 @@ body[data-phase=guest] .menu{left:calc((100% - var(--side))/2);transform:transla
  #toolbar{width:calc(100% - 12px)}
  .actions,.stats{overflow-x:auto;justify-content:start}
  .action{min-width:45px}
- #journal>header{gap:6px}
+ #journal>header:has(#effort:not([hidden])){margin:0 6px;gap:4px}
 }
 @media(max-height:740px) and (min-width:801px){
  .menu{padding:19px 24px}
@@ -295,11 +302,11 @@ body[data-phase=guest] .menu{left:calc((100% - var(--side))/2);transform:transla
  #lines{padding:9px 15px 0}
  .voice{margin-bottom:12px}.voice p,#book .voice p{margin-top:4px;font-size:14px;line-height:1.7}
  .voice h3{font-size:13px;gap:6px}.voice h3 .crest{width:15px;height:15px}
- #compose{display:flex;flex-direction:row;align-items:center;margin:7px 10px;padding:6px 7px 6px 11px;gap:7px}
+ #compose{position:relative;display:flex;flex-direction:row;align-items:center;margin:7px 10px;padding:6px 7px 6px 11px;gap:7px}
  #message{height:45px;min-height:42px;line-height:1.42}
  #send{font-size:14px;min-width:58px;padding:8px}
  #hint{display:none}#compose footer{margin:0}
- #hint.waiting{display:block;position:absolute;top:7px;left:134px;max-width:calc(100% - 225px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+ #hint.waiting{display:block;position:absolute;bottom:100%;left:0;max-width:100%;padding:3px 7px;background:var(--panel);border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
  .heading{padding:6px 9px;gap:7px}
  .heading h1{font-size:15px}.sub{font-size:10px;margin-top:2px}
  .heading .crest{width:23px;height:23px}.heading>div{padding-left:7px}

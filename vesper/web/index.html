@@ -30,7 +30,7 @@
       <aside id="detail" class="panel" hidden></aside>
     </section>
     <aside id="journal" class="panel" hidden>
-      <header><h2>团志</h2><span id="status"></span><button data-act="journal" class="bare">完整团志</button>
+      <header><h2><button id="open-book" data-act="journal" class="bare" title="完整团志" aria-label="完整团志">团志</button></h2><span id="status"></span>
         <select id="effort" aria-label="主持推理强度" title="主持推理强度，下一轮生效" hidden>
           <option value="" disabled hidden>推理 默认</option>
           <option value="low">推理 低</option>
@@ -38,11 +38,15 @@
           <option value="high">推理 高</option>
           <option value="xhigh">推理 极高</option>
         </select>
+        <select id="dictation" aria-label="语音输入来源" title="语音输入来源 · Whisper 在桌主机转写，Codex 将录音发给 OpenAI">
+          <option value="whisper">Whisper</option>
+          <option value="codex">Codex</option>
+        </select>
       </header>
       <div id="lines" role="log" aria-label="玩家与 DM 的发言"></div>
       <div id="compose">
         <textarea id="message" aria-label="宣告" autocapitalize="off" spellcheck="false" rows="3" placeholder="描述行动，或点击地图与动作拟稿…"></textarea>
-        <footer><small id="hint"></small><button id="send" data-act="send" class="primary">发送</button></footer>
+        <footer><small id="hint"></small><button id="mic" class="tool" aria-label="按住说话" title="按住说话（F8），松开转写 · Ctrl 直发 · Esc 取消"></button><button id="send" data-act="send" class="primary">发送</button></footer>
       </div>
     </aside>
   </main>

@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import sqlite3
 import traceback
+from .dictation import Dictation, MAX_BYTES
 from .primitives import RuleError, require
 from .store import dumps
 
@@ -38,13 +39,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            require(self.headers.get_content_type()=="application/json","需要 JSON")
+            token=self.headers.get("Authorization","").removeprefix("Bearer ")
+            table=self.server.table
             n=int(self.headers.get("Content-Length","0"))
+            if self.path in ("/transcribe/whisper","/transcribe/codex"):
+                require(table and self.headers.get_content_type()=="application/octet-stream","需要单声道 PCM 音频")
+                require(0<n<=MAX_BYTES and n%2==0,"语音最长 30 秒")
+                with table.db() as db:
+                    table.authenticate(db,token)
+                source=self.path.rsplit("/",1)[1]
+                require(source!="codex" or self.server.bridge=="codex","本桌没有启用 Codex，请选择 Whisper。")
+                pcm=self.rfile.read(n)
+                require(len(pcm)==n,"录音传输中断")
+                text=self.server.dictation.transcribe(source,pcm)
+                return self.send_json(200,dict(ok=True,data={"text":text}))
+            require(self.headers.get_content_type()=="application/json","需要 JSON")
             require(0<n<=16384,"消息过长或为空")
             data=json.loads(self.rfile.read(n),parse_constant=lambda _:None)
             require(isinstance(data,dict),"消息格式错误")
-            token=self.headers.get("Authorization","").removeprefix("Bearer ")
-            table=self.server.table
             worker=self.server.worker if token in self.server.local_seats else None
             if self.path in ("/desk","/desk/start","/desk/invite"):
                 require(self.server.desk,"本服务没有开团菜单")
@@ -110,6 +122,11 @@ class Host(ThreadingHTTPServer):
         self.desk=None
         self.local_seats=()
         self.worker=None
+        self.dictation=Dictation()
         self.table=table
         self.bridge=bridge
         super().__init__(addr,Handler)
+
+    def server_close(self):
+        self.dictation.close()
+        super().server_close()

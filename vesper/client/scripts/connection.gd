@@ -190,10 +190,11 @@ func _process(dt):
         else:
             refresh()
 
-func send_request(path:String,body:Dictionary,cb:Callable):
+func send_request(path:String,body,cb:Callable):
     var req=HTTPRequest.new()
     add_child(req)
-    req.timeout=6.
+    var audio=body is PackedByteArray
+    req.timeout=75. if audio else 6.
     var version=generation
     req.request_completed.connect(func(result,status,_headers,raw):
         req.queue_free()
@@ -203,6 +204,14 @@ func send_request(path:String,body:Dictionary,cb:Callable):
         if result==HTTPRequest.RESULT_SUCCESS:
             data=JSON.parse_string(raw.get_string_from_utf8())
         var is_up=data is Dictionary and data.has("ok") and status<500
+        if audio:
+            if not is_up:
+                cb.call(false,"听写连接失败，请重试。")
+            elif not data.ok:
+                cb.call(false,data.error)
+            else:
+                cb.call(true,data.data.text)
+            return
         var adapter=data.get("bridge",bridge) if data is Dictionary else bridge
         var level=data.get("effort") if is_up and data.ok else effort
         if online!=is_up or adapter!=bridge or level!=effort:
@@ -217,8 +226,10 @@ func send_request(path:String,body:Dictionary,cb:Callable):
         else:
             cb.call(true,data.data)
     )
-    var headers=PackedStringArray(["Content-Type: application/json","Authorization: Bearer "+token])
-    var err=req.request(url+path,headers,HTTPClient.METHOD_POST,JSON.stringify(body))
+    var mime="application/octet-stream" if audio else "application/json"
+    var headers=PackedStringArray(["Content-Type: "+mime,"Authorization: Bearer "+token])
+    var payload=body if audio else JSON.stringify(body).to_utf8_buffer()
+    var err=req.request_raw(url+path,headers,HTTPClient.METHOD_POST,payload)
     if err!=OK:
         req.queue_free()
         online=false

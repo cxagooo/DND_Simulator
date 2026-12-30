@@ -14,7 +14,7 @@ from server.store import ROOT, DEFAULT, Table
 from server.world import load_module
 from server.primitives import Dice
 from server.httpd import Host
-from test_host import serve,play
+from test_host import serve,play,fake_dictation
 
 def main():
     with tempfile.TemporaryDirectory(prefix="vesper-check-") as tmp:
@@ -27,6 +27,7 @@ def main():
         for i,k in enumerate(keys):
             t.join(k,role=i)
         h=Host(t,bridge="codex")
+        h.dictation.transcribe=fake_dictation
         h.local_seats=keys
         h.worker=SimpleNamespace(dm_effort="xhigh")
         threading.Thread(target=h.serve_forever,daemon=True).start()
