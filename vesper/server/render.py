@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 
+from . import layout
 from .primitives import RuleError, require, integer
 from .store import ROOT, dumps
 
@@ -22,17 +23,11 @@ def settings(view,args):
     mode=args.get("mode") or "board"
     require(mode in MODES,"镜头模式无效")
     target=args.get("target") or ""
-    here={e["id"]:e for e in view["here"]}
-    bag={e["id"]:e for e in view["bag"]}
     if mode=="doorway":
-        require(target in here and here[target].get("outlook"),"本席需要站在敞开的门边并有视线")
-    elif mode=="inspect":
-        require(target in bag or target in here and "detail" in here[target],"请先让本席在场景中细看该物件")
-    elif target:
-        visible=set(bag if mode=="bag" else here)
-        if mode=="board":
-            visible.update(e["id"] for e in view.get("floorplan",{}).get("others",[]))
-        require(target in visible,"这个目标不在本席画面内")
+        require(any(e["id"]==target and e.get("outlook") for e in view["here"]),"本席没有这扇门的预览")
+    elif target or mode=="inspect":
+        pieces=view["bag"] if mode=="bag" else layout.projected(view,bag=mode=="inspect")
+        require(any(e["id"]==target for e in pieces),"这个目标不在本席画面内")
     opts=dict(mode=mode,target=target)
     for name in ("grid","labels"):
         require(type(args.get(name,False)) is bool,"选项需要布尔值")

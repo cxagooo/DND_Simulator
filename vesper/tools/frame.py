@@ -29,14 +29,18 @@ with tempfile.TemporaryDirectory(prefix="vesper-frame-check-") as td:
     assert json.loads(out.stdout)["preview"]
     check(dest.read_bytes())
     assert t.state()==old
-    t.direct([dict(op="play",actor="p1",command=dict(verb="inspect",target="elder"))])
+    t.direct([dict(op="edit",id="foyer_hall",set={"open":True}),
+              dict(op="relocate",id="p1",room="hall",at=[4,5]),
+              dict(op="annotate",to="p1",id="elder",text="画框的金漆已经斑驳。")])
+    own=t.state()["things"]["p1"]
+    assert own["room"]=="hall" and t.state()["things"]["elder"]["room"]=="foyer"
     old=t.state()
     req=dict(method="tools/call",jsonrpc="2.0",id=3,params=dict(name="vesper_frame",
              arguments=dict(player="p1",mode="inspect",target="elder")))
     output=subprocess.run(["./dm","mcp"],input=json.dumps(req)+"\n",env=env,text=True,cwd=ROOT,
                           check=True,stdout=subprocess.PIPE,timeout=55)
     content=json.loads(output.stdout)["result"]["content"]
-    assert content[1]["type"]=="image"
+    assert len(content)>1 and content[1]["type"]=="image",content[0]
     check(base64.b64decode(content[1]["data"]))
     assert t.state()==old
     if "--save" in sys.argv:

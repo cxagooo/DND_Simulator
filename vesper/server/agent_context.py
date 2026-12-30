@@ -80,7 +80,8 @@ def history(table,*,player=None,after=0,before=2**40,query="",limit=100,recent=F
             if len(result)>=limit or chars>=22000:
                 break
             result.append(dict(n=event["n"],time=event["t"],speaker=event.get("actor","player") if role=="player" else "DM",
-                               heard_by=event["to"],text=event["text"]))
+                               delivered_to=event["to"],text=event["text"],
+                               **({"forward_of":event["forward_of"]} if event.get("forward_of") else {})))
             chars+=len(event["text"])
     return result[::-1] if recent else result
 
@@ -119,7 +120,7 @@ def map_context(g,v,public):
                          for r in plan["rooms"]]
     public["open_links"]=[{k:link[k] for k in ("door","a","b","cells")} for link in plan["links"]]
     public["zones"]=v["zones"]+plan["zones"]
-    public["nearby"]=[{k:e[k] for k in ("id","kind","name","room","at","size","open","wall","actions","extra") if k in e}
+    public["nearby"]=[{k:e[k] for k in ("id","kind","name","room","at","size","open","wall","actions","extra","detail","variant") if k in e}
                       for e in plan["others"]]
     for obj in public["here"]+public["nearby"]:
         if "at" not in obj:
@@ -211,15 +212,19 @@ class Library:
                 e.pop(key,None)
             source=g.things[e["id"]]
             for key,spec in source.get("commands",{}).items():
-                if spec.get("dm_only") and g.permitted(g.player(who),spec,source):
+                if spec.get("dm_only"):
                     commands.append(dict(target=e["id"],key=key,label=spec["label"],
-                                         confirm=bool(spec.get("confirm"))))
+                                         suggested_when=spec.get("when",{})))
         map_context(g,v,public)
         designs=self.designs(state)
         if len(designs)>30:
             designs=dict(keys=list(designs),hint="用 vesper_read source=designs 查完整造型清单。")
         packet=dict(rev=state["rev"],clock=state["clock"],speaker=who,request=q,
                     designs=designs,dm_commands=commands,
+                    board=dict(seats=[dict(id=p["id"],name=p["name"],room=p["room"],at=p["at"]) for p in g.party()],
+                               flags=state["flags"],trackers=state["fights"],prompts=state["pending"],
+                               zones=list(state.get("zones",{}).values()),
+                               display={p["id"]:p.get("display",{}) for p in g.party()}),
                     seat_view=public,dm_notes=brief_notes(state.get("pages",{}).get("gm",{})),
                     recent=history(self.table,before=q.get("event") or state["seq"]+1,
                                    recent=True,limit=250 if fresh else 18),

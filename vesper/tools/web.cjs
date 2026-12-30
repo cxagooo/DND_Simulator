@@ -32,6 +32,22 @@ async function boot(browser,url,mobile=false) {
   await p.locator('#loading').waitFor({state:'detached'});
   return p;
 }
+async function crowd(browser){
+  const p=await boot(browser,spec.party);
+  try{
+    await shown(p,'#party .member[data-id=p10]');
+    const list=p.locator('#party');
+    assert.equal(await list.locator('.member').count(),10);
+    const scroll=async()=>list.evaluate(e=>{e.scrollTop=e.scrollHeight;return e.scrollTop>0;});
+    assert(await scroll());
+    await play(p,'bag');
+    await play(p,'give');
+    await shown(p,'[data-act="pass"][data-arg="p10"]');
+    await p.locator('[data-act="pass"][data-arg="p10"]').click();
+    assert((await draft(p)).includes('琥珀·10'));
+    log('10 independent seats · party scroll and giving a held item to the tenth seat');
+  }catch(e){await snapOnFailure(p,'failed-party');throw e;}finally{await p.close();}
+}
 async function mixed(browser){
   const p=await boot(browser,spec.foyer.authed);
   try{
@@ -216,7 +232,9 @@ async function hall(browser){
     await text(p,'#hint','点重试继续');
     // Old Python processes can serve updated frontend files from disk.
     // Emulate one without changing the saved request or its revision.
+    let oldHost=true;
     await p.route('**/view',async r=>{
+      if(!oldHost)return r.continue();
       const response=await r.fetch(),packet=await response.json();
       delete packet.dm_api;
       delete packet.watch;
@@ -226,7 +244,7 @@ async function hall(browser){
     await text(p,'#hint','请重启桌主程序');
     await play(p,'send');
     assert.equal(requests.filter(([k])=>k==='/retry').length,0);
-    await p.unrouteAll({behavior:'wait'});
+    oldHost=false;
     await text(p,'#send','重试');
     await play(p,'send');
     await text(p,'#lines .streaming p','屋里');
@@ -301,13 +319,12 @@ async function bedroom(browser){
     await play(p,'map');await play(p,'select','bedroom_nursery');
     await play(p,'open','bedroom_nursery',{modifiers:['Control']});
     await text(p,'#ticket','先攻');
-    await play(p,'answer');
-    assert.equal(await draft(p),'岚舟为先攻投骰。');
-    await send(p);
+    await play(p,'roll-check');
+    assert.equal(await draft(p),'');
     await untilUpdated(p,'Shift');
     await p.keyboard.press('F2');await play(p,'seat','1');
     await text(p,'#ticket','先攻');
-    await play(p,'answer',null,{modifiers:['Control']});
+    await play(p,'roll-check');
     await text(p,'#order','苍白的女子');
     await p.keyboard.press('F2');await play(p,'seat','0');
     await text(p,'#order .current','岚舟');
@@ -323,7 +340,7 @@ async function bedroom(browser){
     await untilUpdated(p,'Shift');
     await play(p,'end');
     assert.equal(await draft(p),'岚舟结束回合。');
-    log('normal initiative is still a draft · 3D scene combat targeting and actions');
+    log('DM-picked initiative is a recorded roll · 3D scene combat targeting and actions');
   }catch(e){await snapOnFailure(p,'failed-bedroom');throw e;}finally{await p.close();}
 }
 async function lobby(browser){
@@ -467,6 +484,7 @@ async function main(){
   const executablePath=process.env.CHROMIUM_BIN||['/usr/bin/chromium','/usr/bin/google-chrome-stable'].find(f=>fs.existsSync(f));
   const browser=await chromium.launch({executablePath,headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
   try{
+    if(spec.party)await crowd(browser);
     if(spec.only==='mixed')await mixed(browser);
     if(!spec.only||spec.only==='hall')await hall(browser);
     if(!spec.only||spec.only==='bedroom')await bedroom(browser);

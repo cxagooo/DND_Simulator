@@ -26,7 +26,7 @@ function abilities(m) {
   const choices=['dodge','dash','disengage','aid','stand'];
   let html=choices.map(k=>{const [name,,cost,desc]=m.abilities[k];return card(k,name+' · '+cost,desc);}).join('');
   if('shield' in m)html+=card('shield',(m.shield?'卸下':'举起')+'盾牌 · 动作',m.shield?'护甲等级 −2，左手可用。':'护甲等级 +2，占用左手。');
-  if(m.areas.includes('cloud'))html+=card('cloud','云雾术 · 动作 / 一环 / 专注','选择中心。半径 20 尺，阻断视线与借机攻击，至多一小时。');
+  if(m.areas.includes('cloud'))html+=card('cloud','云雾术 · 动作 / 一环 / 专注','在地图上选择中心，预览半径 20 尺的范围。');
   if(m.focus)html+=card('dismiss','结束专注',m.focus);
   return '<div class="cards">'+html+'</div>';
 }
@@ -34,10 +34,12 @@ const plus=n=>(n>=0?'+':'')+n;
 function sheet(m) {
   const rows=[['生命',m.hp+' / '+m.maximum],['护甲等级',m.ac],['移动速度',m.speed+' 尺'],['先攻',plus(m.init)],
     ['法术位',m.slots+' / '+m.slot_max],['豁免难度',m.dc],['近战命中',plus(m.hit)],[m.weapon,m.damage]];
-  return '<section class="bio">'+face(m.face)+'<div><h2>'+esc(m.name)+'</h2><small>'+esc(m.role+' · '+m.level+' 级 · '+(m.dead?'死亡':m.stable?'稳定':!m.hp?'昏迷':m.prone?'倒地':'清醒'))+'</small></div></section>'+
+  return '<section class="bio">'+face(m.face)+'<div><h2>'+esc(m.name)+'</h2><small>'+esc(m.role+' · '+m.level+' 级 · '+(m.dead?'死亡':m.stable?'稳定':m.effects.unconscious?'昏迷':m.prone?'倒地':'在场'))+'</small></div></section>'+
     '<div class="figures">'+rows.map(([k,val])=>'<div><small>'+esc(k)+'</small>'+esc(val)+'</div>').join('')+'</div>'+
     '<p>'+esc(Object.entries(m.talents).map(([k,val])=>k+' '+plus(val)).join('　·　'))+'</p><p class="muted">'+
     esc('生命骰 '+m.hd_left+'d'+m.hd+'　体质豁免 '+plus(m.con)+'　死亡豁免 '+m.saves[0]+' 成功 '+m.saves[1]+' 失败')+'</p>'+
+    Object.entries(m.resources||{}).map(([k,v])=>'<p>'+esc(k)+'　'+esc(v)+'</p>').join('')+
+    (m.spells.some(k=>!Object.hasOwn(actions,k))?'<p>'+esc(m.spells.filter(k=>!Object.hasOwn(actions,k)).join(' · '))+'</p>':'')+
     Object.entries(m.notes||{}).map(([k,v])=>'<h3>'+esc(k)+'</h3><p style="white-space:pre-wrap">'+esc(v)+'</p>').join('')+
     '<footer>'+btn('bag','查看行囊','teal')+'</footer>';
 }
@@ -52,8 +54,8 @@ function help(){
     '<footer>'+btn('toggle-labels','显示名称')+btn('routes','走过的路')+btn('switch','同伴与席位','teal')+'</footer>';
 }
 function giver(ui,id,feed){
-  const others=ui.v.party.filter(e=>e.id!==ui.v.me.id&&e.near);
-  if(!others.length)return '<p>附近没有可交接的队友。</p>';
+  const others=ui.v.party.filter(e=>e.id!==ui.v.me.id);
+  if(!others.length)return '<p>没有其他队友。</p>';
   return '<div class="cards">'+others.map(e=>card(feed?'feed':'pass',e.name,e.hp+' / '+e.maximum+' 生命',id,e.id)).join('')+'</div>';
 }
 function switcher(ui){
@@ -102,7 +104,7 @@ export class Dialogs {
       more:()=>abilities(v.me),give:()=>giver(ui,id,false),administer:()=>giver(ui,id,true),
       agents:()=>'<section id="agent-desk">正在读取…</section>',
       help,switch:()=>switcher(ui),
-      rest:()=>'<p>需要全员同意。明火、战斗或待决行动会阻止休息。</p><div class="cards">'+card('camp','短休 · 1 小时','伤者使用一颗可用生命骰，恢复回气。','','short')+card('camp','长休 · 8 小时','恢复生命、上限与法术资源，每日一次。','','long')+'</div>',
+      rest:()=>'<p>选择休息方式起草宣告，可以补充地点、警戒和时长。</p><div class="cards">'+card('camp','短休 · 1 小时','可以说明要使用的生命骰。','','short')+card('camp','长休 · 8 小时','可以说明守夜和扎营安排。','','long')+'</div>',
       journal:()=>'<div id="book" aria-label="完整团志">正在翻阅…</div>',
     }[k]();
     this.panel.dataset.kind=k;

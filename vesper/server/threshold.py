@@ -1,6 +1,6 @@
 """Limited, seat-specific view through a doorway. No new room visit is recorded."""
 from math import ceil
-from .primitives import distance, footprint
+from .primitives import footprint
 
 # Direction of travel into the other room from the far threshold, and yaw.
 INWARD={"S":(0,-1,0),"N":(0,1,180),"E":(-1,0,90),"W":(1,0,-90)}
@@ -8,15 +8,15 @@ WALL={"N":0,"E":-90,"W":90,"S":180}
 
 def doorway(g,p,door):
     sight=door.get("sight",15)
-    if (not p.get("hp") or not sight or not door.get("open") or not door.get("pair") or door["model"] not in ("door","arch")
-            or distance(door,p["at"])>5 or not g.clear(p,door)):
+    if (not sight or not door.get("open") or not door.get("pair") or door["model"] not in ("door","arch")
+            or p.get("display",{}).get(door["pair"]) is False):
         return None
     twin=g.things[door["pair"]]
     side=twin.get("wall")
     if side not in INWARD:
         return None
     area=twin["room"]
-    if g.hazy(area,twin["at"],twin["at"]):
+    if p.get("display",{}).get(area) is False:
         return None
     fx,fz,yaw=INWARD[side]
     x0,z0=twin["at"]
@@ -27,11 +27,12 @@ def doorway(g,p,door):
         return 0<depth<=sight/5 and abs(dx)<=depth*.51
     pieces=[]
     for item in g.here(area):
-        if (item["kind"]=="door" or item.get("hidden") or item.get("parent") or item.get("inside")
-                or item.get("concealed") or item["model"] in ("rug","house","tree","cobweb")):
+        if (item["kind"]=="door" or not g.visible(dict(p,room=area),item) or item.get("parent") or item.get("inside")
+                or (item.get("concealed") and not p.get("display",{}).get(item["id"]))
+                or item["model"] in ("rug","house","tree","cobweb")):
             continue
         cells=[(local(x,z),[x,z]) for x,z in footprint(item) if in_cone(*local(x,z))]
-        if not cells or not g.clear(twin,item,cells=[c for _,c in cells]):
+        if not cells:
             continue
         # Only the forms representing everyday appearance. No id, actions, clue
         # geometry, text, hand contents, room names, rules or hidden children.

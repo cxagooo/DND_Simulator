@@ -8,10 +8,9 @@ from functools import lru_cache
 from pathlib import Path
 import json
 import re
-from .primitives import RuleError, require, point, dist, distance, integer
+from .primitives import RuleError, require, distance, integer
 
 NORMAL={"E":(1,0),"W":(-1,0),"N":(0,-1),"S":(0,1)}
-NEAR_ACTIONS={"approach","inspect","open","close","take","use","enter","custom","douse"}
 
 @lru_cache(maxsize=16)
 def authored(origin):
@@ -163,32 +162,34 @@ def host_layout(g,room):
         key:cells for key,cells in paths.items() if g.things[key]["room"]==room})
 
 def connected(g,p,plan=None):
-    """Shortest known door chains, one unexplored room beyond explored space."""
+    """Visible board topology. The DM may pin or mask rooms for each seat."""
     levels,origins,paths=plan or geometry(g)
     origin=p["room"]
     routes={origin:[]}
     frontier=deque([origin])
     links=[]
     seen=set()
-    while frontier and p.get("hp"):
+    display=p.get("display",{})
+    while frontier:
         rid=frontier.popleft()
         for door in g.here(rid):
             k=door["id"]
-            if k not in paths or k in seen or not door.get("open") or not door.get("sight",15):
+            if k not in paths or k in seen or not door.get("open"):
                 continue
             pair=g.things[door["pair"]]
             target=pair["room"]
             if (not g.visible(dict(p,room=rid),door) or not pair.get("open") or
-                rid==origin and g.hazy(rid,p["at"],door["at"]) or
-                g.hazy(rid,door["at"],door["at"]) or g.hazy(target,pair["at"],pair["at"])):
+                display.get(target) is False or display.get(pair["id"]) is False):
                 continue
             seen.update((k,pair["id"]))
             links.append(dict(door=k,back=pair["id"],a=rid,b=target,cells=paths[k],
                               side=door["wall"],reverse=pair["wall"],far=pair["at"]))
             if target not in routes:
                 routes[target]=routes[rid]+[k]
-                if target in p["visited"]:
-                    frontier.append(target)
+                frontier.append(target)
+    for key,show in display.items():
+        if show and key in levels and levels[key]==levels[origin]:
+            routes.setdefault(key,[])
     # Both door ids describe one moving leaf. Keep its physical hinge on the
     # same side when the current room or observing seat changes.
     order={key:i for i,key in enumerate(g.things)}
@@ -232,7 +233,7 @@ def motion_viewers(g,room,actor,steps,passage=None):
         return []
     watchers=[actor]
     for p in g.party():
-        if p["id"]==actor or not p["hp"]:
+        if p["id"]==actor or p.get("display",{}).get(actor) is False:
             continue
         if room==p["room"] and passage is None:
             watchers.append(p["id"])
@@ -242,11 +243,50 @@ def motion_viewers(g,room,actor,steps,passage=None):
             continue
         if passage is not None and not any(passage in (l["door"],l["back"]) for l in links):
             continue
-        route=routes[room]
-        eye=g.things[g.things[route[-1]]["pair"]]["at"] if route else p["at"]
-        if not any(g.hazy(room,eye,step) for step in steps):
-            watchers.append(p["id"])
+        watchers.append(p["id"])
     return watchers
+
+def motion_seats(g,piece,trail,destination):
+    """An animation is public only on boards already showing the whole route.
+
+    Send no event text, dice or room names. A manually supplied private line
+    stays private unless the DM opts in. Endpoints alone are insufficient.
+    """
+    plan=geometry(g)
+    _,origins,_=plan
+    start=piece["room"]
+    cells=[add(origins[start],piece["at"]),*trail]
+    viewers=[]
+    for p in g.party():
+        if piece["id"]==p["id"]:
+            viewers.append(p["id"])
+            continue
+        if not g.visible(dict(p,room=start),piece):
+            continue
+        if piece.get("concealed") and not p.get("display",{}).get(piece["id"]):
+            continue
+        routes,links=connected(g,p,plan)
+        if start not in routes or destination not in routes:
+            continue
+        passages={tuple(pos) for link in links for pos in link["cells"]}
+        def shown(cell):
+            if tuple(cell) in passages:
+                return True
+            for key in routes:
+                x,z=origins[key]
+                w,d=g.rooms[key]["size"]
+                if (x<=cell[0]<x+w and z<=cell[1]<z+d
+                        and [cell[0]-x,cell[1]-z] not in g.rooms[key].get("void",[])):
+                    return True
+            return False
+        if all(map(shown,cells)):
+            viewers.append(p["id"])
+    return viewers
+
+def projected(view,*,bag=False):
+    """The same seat-filtered pieces for previews, actions and close-up renderers."""
+    pieces=view["here"]+view.get("floorplan",{}).get("others",[])
+    return pieces+view["bag"] if bag else pieces
 
 def in_projection(g,p,key):
     return any(e["id"]==key for e in projection(g,p)["others"])
@@ -270,22 +310,25 @@ def projection(g,p):
         rooms.append(item)
         if name==rid:
             continue
-        observer=dict(p,room=name,at=g.things[g.things[route[-1]]["pair"]]["at"])
-        base=dist(p["at"],g.things[route[0]]["at"])+5*sum(len(paths[k])-1 for k in route)
-        for left,right in zip(route,route[1:]):
-            base+=dist(g.things[g.things[left]["pair"]]["at"],g.things[right]["at"])
+        observer=dict(p,room=name,at=g.things[g.things[route[-1]]["pair"]]["at"] if route else [0,0])
+        eye=add(origins[rid],p["at"])
         shelf={}
         for e in g.here(name):
-            if (not g.visible(observer,e) or e.get("inside") or e.get("concealed") or
+            if (not g.visible(observer,e) or e.get("inside") or
+                    (e.get("concealed") and not p.get("display",{}).get(e["id"])) or
                     e["id"] in twins or e.get("parent") and (not g.visible(observer,g.things.get(e["parent"])) or
-                    g.things[e["parent"]].get("concealed") or e["parent"] in twins) or
-                    g.hazy(name,observer["at"],e["at"])):
+                    (g.things[e["parent"]].get("concealed") and not p.get("display",{}).get(e["parent"])) or e["parent"] in twins)):
                 continue
             piece=g.public_entity(observer,e)
-            for prop in ("outlook","detail","close_parts","variant","focus","remote","leads"):
+            # public_entity adds detail only from this seat's own observations.
+            # A room boundary must not undo a DM's explicit annotation.
+            for prop in ("outlook","leads"):
                 piece.pop(prop,None)
-            piece["actions"]=[a for a in piece["actions"] if a in NEAR_ACTIONS]
-            piece.update(room=name,room_name=r["name"],via=route,feet=base+distance(e,observer["at"]))
+            if "detail" in piece:
+                piece["remote"]=True
+            cell=add(origins[name],e["at"])
+            piece.update(room=name,room_name=r["name"],via=route,map_at=cell,
+                         feet=distance(dict(e,at=cell),eye))
             if piece.get("socket")=="shelf":
                 shelf.setdefault(piece["parent"],[]).append(piece)
             others.append(piece)
@@ -293,5 +336,5 @@ def projection(g,p):
             for index,obj in enumerate(row):
                 obj.update(shelf_index=index,shelf_count=len(row))
         zones.extend({k:z[k] for k in ("id","room","at","radius","color","kind","name","until") if k in z}
-                     for z in g.zones(name))
+                     for z in g.shown_zones(p,name))
     return dict(level=levels[rid],rooms=rooms,links=links,others=others,zones=zones)

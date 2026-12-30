@@ -1,218 +1,189 @@
-# 让主持人操作一张桌
+# 主持接口与棋盘数据
 
-这里的命令从 `vesper/` 运行。示例以独立的测试桌为准。JSON 可以直接写在参数中，或传 `@文件名`，或用 `-` 从标准输入读取。命令行和 MCP 共用 `server/tools.py` 的 `host_call`，玩家端只连接席位接口。玩家 HTTP 协议为第 2 版，本地主持工具使用独立的协议版本。
+在 `vesper/` 或解压后的桌主目录运行。`./dm` 与本机 MCP 共用 `server/tools.py`。`./dm catalog` 返回当前操作、快捷指令、模型与几何格式。JSON 参数支持直接传字符串、`@文件名` 或 `-` 从标准输入读。玩家只使用席位 HTTP 接口。
 
-## 先读取，再结算
+**主持决定行动与后果。** 引擎维护画面、坐标、骰面、卡片、受众和写入记录。动作按钮只拟稿。模块里的触发、敌人策略、DC、检定代价和旧版动作脚本都是备团资料。它们不会随移动、开门、时间推进或掷骰自动执行。
+
+## 先读取，再记录
+
+以下示例适用于已有的测试桌。在手动主持模式下操作，实际调用前换成当前桌名、请求号、席位和物件编号。
 
 ```sh
-export VESPER_TABLE=bedroom
+export VESPER_TABLE=试演
 ./dm status
 ./dm inbox
 ./dm view p1
 ./dm world --room bedroom
-./dm world --id elder
-./dm witnesses p1 --hearing
-./dm preview p1 '{"target":"wardrobe"}'
-./dm journal --player p1 --after 0 --limit 100
-./dm agent
+./dm world --id mirror
+./dm measure p1 mirror
 ./dm character p1
 ./dm notes
+./dm journal --player p1 --limit 50
 ./dm recap p1 --text
-./dm catalog
 ```
 
-`status` 的 `rev` 是整桌版本，`seq` 是最后一条事件号。`pending` 是各席位待回应事项，`fights` 按地点独立推进。`world` 不带参数仅列地点，加 `--all` 返回主持快照。`journal` 指定席位会按事件发生时的受众过滤。每批 1–500 条，用尾项 `n` 接着读。`recap` 提供当前情况、累计统计、最近 25 条关键事件和最近六场交锋各自最后 50 条记录。`--after N` 只统计之后的事件。`--text` 输出可直接阅读的版本。
+- `status` 给出版本、时钟、席位、待办、回合表、标记。`inbox` 只列未答请求。`wait --seconds 90` 等待宣告。`agent` 查本桌自动主持状态。
+- `view` 是本席实际画面。`world`、`measure`、`notes`、全体团志与原书可能包含后台真相，不可直接发送给玩家。`world --id` 返回完整实体、位置、记忆和内容物编号。`world --room` 含局部布局，`world --all` 只供本机 CLI 调试。
+- `character p1` 查资源和卡片，`notes --player p1` 查文字章节。`journal` 是事件流水，可用 `--after` 分页，按当时送达的席位过滤。`sync` 从同一版存档重建可读记录。玩家的团志只列玩家和 DM 发言。
+- 新宣告为 `channel=declare`。每次 `resolve` 或 `adjudicate` 后保存 `steps`，转为 `outcome`，仍可继续操作。`facts` 是送到宣告席的回执，`dm_facts` 和 `dm_rolls` 含主持资料。`reply` 交付后关闭请求。没有改动的纯叙述可直接 `reply`。
 
-`agent` 查看主持状态、是否续接、最近使用的工具及制作进度。`character p1` 显示该席完整人物卡，`notes` 显示 DM 私有笔记。自动主持的工作方式见[说明](agent.md)。
-
-### 自动主持专用工具
-
-同一张桌上的所有席位共享主 DM 的 Codex 线程。新宣告先交给行动分流，已掷骰的检定交给主 DM。线程可以连续使用只读工具和下表中的专用接口。服务为写入绑定当前请求号、行动者、受众和版本，并检查结算阶段。玩家 HTTP 没有这些入口。
-
-| 名字 | 调用方式 |
-| --- | --- |
-| `vesper_read` | 用 `source` 选择 `module/book/pdf/layout/skills/actions/protocol/cast/journal/character/notes/designs`。PDF 使用从 1 起的 `page`。文本可用 `query/offset`，人物卡用 `player`。发言历史可组合 `player/query/after/before/recent/limit`，保留当时的听众。 |
-| `vesper_resolve` | `cmd` 执行普通规则，或用 `steps` 顺序提交 1 至 12 步。遇到检定、危险或需要玩家重新决定时停下。检查实际返回的 `facts` 和票据。 |
-| `vesper_adjudicate` | 对自由行动使用 `ops` 结算一次。可先单独提交带 `key` 的 `roll`，由主持读实骰后决定后果。 |
-| `vesper_engine` | 用 `target/key/brief` 委托后台制作。把返回的 `apply` 或对应的 `fit.design` 放进本轮裁定。专职会话只有 `engine_reference/engine_validate/engine_preview/engine_deliver`。 |
-| `vesper_reply` | 流式回复附带变更时用空字符串 `text` 预备，返回 `prepared=true` 后交付最终 JSON。兼容旧会话，非空 `text` 会整条交付。`audience=scene` 面向本次允许的听众，`self` 只给发言人。可带 `pages` 维护章节。未结算时可带确定性的 `ops`。已有 `facts` 后可补叙述、笔记和纯画面装饰，`ops` 此时只允许 `visual`。 |
-
-普通答复用最终 JSON，如 `{"audience":"scene","text":"窗外风声渐止。"}`。先写受众，再写正文。只有确认属于最终答复的正文片段才向玩家显示。需要与正文一起保存的变更先在快照上验证，最终提交时再次检查版本和受众，受众范围不能超过预备时的范围。
-
-玩家端对 `POST /view` 附加 `watch` 字符串，首次为空。后续回传上一响应的 `watch` 和世界版本 `since`，服务器可等待最多 380 毫秒。收到 `stream` 时用其全文替换临时行，即使 `rev` 没变。没有该字段则撤下临时行。正式发言始终以 `dialogue` 为准。切换席位时清空游标和临时行。
-
-工具返回 `committed=false` 时本次调用没有写入。主持继续同一轮，可直接叙述、修正参数或换自由裁定。返回 `resolved=true` 或原请求已有 `facts` 时仅补叙述。多步只执行了一部分时，保留已发生的结果。
-
-若想先知道 NPC 的实骰，向 `vesper_adjudicate` 发送 `{"ops":[{"op":"roll","key":"save","expr":"1d20+2"}]}`。这一批只放带键的投骰，受众 `to` 可选 `gm`（默认）、`self` 或 `scene`。返回 `resolved=false` 和 `dm_rolls.save.dice`，在当前宣告内持久保存。重试沿用同一键、骰式、优劣势和受众。玩家需自己确认的投骰仍发 `check`。模拟结果不计入实骰。
-
-按判定需要用第二批 `ops` 提交后果。战斗中可用 `{"op":"spend","id":"$actor","cost":"action"}` 记动作。伤害可用 `expr` 现投、`amount` 传固定点数或 `roll_key` 引用本宣告先前的伤害骰，三选一。按 `type` 应用抗性和免疫，省略类型按无类型处理。没有状态变化就直接输出最终 JSON。
-
-### 写入长期记录和新造型
-
-- `{"op":"page","id":"gm","key":"未完成的事","text":"钟响前还甲。"}` 更新 DM 私有章节。改成 `id=p1` 则更新第一席的卡片，空串删除。自动回复的 `pages` 省略 `op`。数值和物品仍用对应的主持操作。
-- `{"op":"journal","to":"p1","text":"窗外传来一声钟响。"}` 由本地主持向该玩家追加 DM 叙述。也可指定房间。当玩家有待处理请求时用 `reply` 完成原请求。
-- `design` 用 `key/tracks` 注册经过校验的造型。用 `{"op":"visual","id":"p1","key":"breastplate","design":null}` 卸下装饰层，传入登记名即可挂上。现有示例见[银鸦](../examples/raven.json)。几何与动画参数见[制作 Skill](../skills/vesper-engine/SKILL.md)。
-- `fit` 的 `id` 是原物件，`to` 是穿戴者，`ac` 是未加盾的护甲值，`seconds` 指定本次耗时，`design` 是已注册的造型。用 `toggle_armor` 加 `id/to/seconds` 穿脱已持有的护甲。需在战斗外，目标要可接触。用[狼首甲](../examples/wolf.json)在独立游戏中试演。
-
-`view p1` 给出桌面、当下角色、队员概况、该玩家的行囊、所在房间可见事物、已实走路线、最近事件、先攻、待办和投票。`dialogue` 单独提供玩家和 DM 的发言。`here[].actions` 是基础动词，`extra` 是通过条件筛选的模组按钮，`me.abilities` 描述射程和费用。`feet` 按物件最近占地格算。主持决定行动条件。预设计算仍会核对资源与回合，例外由主持自由裁定。
-
-### 同一层的房间
-
-`view.floorplan` 按席位生成。`level` 标识当前层。`rooms` 以当前房间开头，每项有 `origin`、`size`、布景和 `visited`。在可见的已走过区域继续展开开着的门，最多向未探索区多展示一间的深度。关门、视线被雾阻断或未发现暗门时，不经该方向传递视角。原地不动也能看见已打开的隔壁。开门不记为跨过门槛。
-
-- `links` 每条物理通道只出现一次。`door/back` 是一对门，`a/b` 是两端的房间，`cells` 是含门槛的同层绝对格。`fixture` 指定同一扇门的摆放位置。转角处 `rooms[].corners` 标出相邻墙需降低的两端长度。
-- `here` 保留当前地点的对象，`floorplan.others` 提供隔壁可见对象，含 `room, room_name, via` 和允许直接选择的动作。`feet` 是经门的距离估计，实际绕路以 `preview.cost` 为准。主持的 `seat_view` 含 `connected` 房间边界、`open_links` 通道、`zones` 和 `here/nearby` 对象。用 `map_at` 同层坐标、`grid_ft` 五尺格距离和 `opaque` 遮挡辅助判断。主持选用定向能力即确认射程和视线，跨房间不会自动移动或开启本房先攻。
-- `./dm preview p1 '{"room":"hall","at":[4,5]}'` 返回 `map_path`。当前房间可省略 `room`。玩家显示格号从 1 开始，规则工具 `{"verb":"move","room":"hall","at":[4,5]}` 指红石大厅的第 5 列、第 6 行。`at` 始终是目标房间内坐标。只读预览不代替规则结算。动作途中的危险、先攻或检定可能打断移动。
-- 角色抵达隔壁后，`room.id` 表示现在所在区域。战斗与消息受众按地点处理。事件中的 `level/map_path` 只用于动画。相邻区域的旁观者可能收到只含路径的 `motion`，不会因此收到玩家发言或个人骰面。
-
-用 `world --room 房间号` 查询仅供主持的 `layout.level / origin / passages`。新增房间可在 `room.area` 或 `set_room.set` 指定 `map_level` 及整数原点 `origin:[x,z]`，各轴范围为 −4096 至 4096。省略层号时可由唯一的 `floor` 楼层名推断。未指定原点的房间会尝试按配对门对齐。门的 `wall` 指定朝向，落脚格在门内。新模组还可在 `modules/layouts/模组编号.json` 中以 `levels` 指定房间原点，以 `bends` 指定同层过道拐点。重叠或手工布局堵住门外的过道会被拒绝。建议用 `simulate` 验证整批建房、设门和 `link` 操作。
+例如玩家想开门。主持先判断是否能打开、要不要走过去、门后有什么、谁能看见。若决定原地打开，仅让 p1 看见房间，以下批次同时修改门扇和 p2 的屏幕。该例假定两席都已入桌。
 
 ```sh
-./dm simulate '[{"op":"weather","room":"bedroom","light":"dim","tint":"bfd4ff","energy":0.8}]'
-./dm apply '[{"op":"camera","to":"p1","at":[4,3],"zoom":1.4,"yaw":132,"pitch":35,"grid":true}]' --rev "$REV" --uid "$REQUEST_ID"
-./dm play p1 '{"verb":"open","target":"wardrobe"}' --rev "$REV" --uid "$REQUEST_ID"
-./dm roll 1d20+3 --mode 1 --to p1
-```
-
-- 每个写操作前刷新 `REV`。每个不同宣告用独有的 `REQUEST_ID`，6–100 位英数字、下划线或横线。仅同一请求重试时复用。`replayed` 表示之前已提交，保留原骰面。所有写操作共用 SQLite 事务，任一操作失败不提交。`simulate` 在丢弃的副本上运行，模拟所得骰面没有效力。
-- `apply` 接受数组，每批最多 80 个操作，级联总数最多 400，嵌套最多 8 层。`--actor p1` 或 `reply` 绑定 `$actor`。`$room` 取行动者当前房间，场景钩子和带目标的 `reply` 还可用 `$self`。替换仅在操作的引用字段进行，文字和对象内部的任意字符串不展开。
-- `play` 通过常规玩家规则执行一次授权的操作。`roll` 独立投骰，默认只有主持人看见，`--to team` 全队，`--to 房间号` 在场者。单颗 d20 可用 `mode` 为 1、0、-1 表示优势、普通、劣势。骰式支持 1–30 颗 2–100 面骰，整数加减值最多两位。示例 `2d6+3`。
-- `./dm backup .local/独立文件名.sqlite` 备份整桌，含主持记录和席位码的验证值。输出目标必须为空。`./dm init --start bedroom` 只创建桌面。`invite` 生成一次分发、绑定后持续使用的席位码，`renew p2` 轮换凭证，原码失效。`wait --seconds 30` 等待开放消息。
-
-## 用玩家画面检查布景
-
-`frame` 读取一次所选席位的视图，独立渲染，不加入桌面、不操作玩家窗口。画面含本席私有消息，勿直接共享。CLI 指定一个新 PNG 文件，MCP 的 `vesper_frame` 直接返回图片。通过 `--renderer web` 或 MCP 参数 `renderer` 选择 Three.js 和临时无头 Chromium。可用 `CHROMIUM_BIN` 指定浏览器。源码目录默认优先用已有的 Godot，独立网页包默认用浏览器。Godot 无桌面渲染可用 Xvfb。
-
-```sh
-./dm frame p1 --grid --labels --yaw 130 --out .local/站位.png
-./dm frame p1 --renderer web --mode map --out .local/连通图.png
-./dm frame p1 --mode bag --target elder --out .local/行囊.png
-./dm frame p1 --mode inspect --target mirror --out .local/观察.png
-./dm -t foyer frame p1 --ops @examples/clock.json --target clockwork --out .local/前厅试摆.png
-```
-
-模式有 `board / map / routes / inspect / doorway / sheet / bag`。近看要求背包内或该席位已经实际观察的目标。`doorway` 的目标必须是本席目前能望入的敞开门。`--ops` 先在副本执行，以上最后一个例子需有席位在前厅的 `foyer` 桌。画面用于检查空间和可见性，副本上的操作、检定与叙述均不落盘。
-
-## 接待玩家
-
-普通宣告由最终发言决定。快捷动作默认起草文字。按住 Shift 完成选择时逐行追加，发送时整段共用一次 declare 请求。按住 Ctrl 直接发送本次生成的文字，保留原草稿。两键同时按住时优先追加。收件箱的 declare 请求包括发言人、原文、原地点、听众、当时的待办编号及事件号。玩家改写预填文字后，主持人只能看到改过的版本。不要推测原始按钮。
-
-- 只需问答时直接 reply。答复默认为当时同室的人，个人结果加 --to p1。处理未建模变化时可用 --ops 在同一次事务里更新场景和 DM 发言。
-- 需要调用现成规则时先 resolve，使用实际请求号和动作。投待办用原票号。保存后同一请求变成 outcome。读取 facts，按这次实际发生的事回复。该编号不能再使用规则工具。命中、豁免、法术位和行囊都以存档为准。
-- 每次调用前检查版本。不同的写入用独立请求标识，网络重试沿用原标识。手动接手自动主持中断的请求时先区分 declare 与 outcome。旧存档的 review 如仍有未决动作，可在核实后以 reply --approve 完成。
-- 个人检定和建议通过 check 或 offer 交给玩家选择。检定弹窗的「确认投骰」直接产生 outcome。其他按钮按普通发言处理。新的 declare 请求不要再用旧按钮的 --approve。
-
-```sh
-./dm inbox
+./dm adjudicate "$QID" '[{"op":"edit","id":"bedroom_nursery","set":{"open":true}},{"op":"display","id":"nursery","to":"p2","visible":false}]' --step door
 ./dm view p1
-./dm resolve "$QID" '{"verb":"open","target":"wardrobe"}' --rev "$REV" --uid "$UID1"
-./dm inbox
-./dm reply "$QID" '柜门敞开，里面只有灰尘。' --rev "$NEXT_REV" --uid "$UID2"
+./dm view p2
+./dm reply "$QID" '门把手转了半圈，门开了。' --to p1
 ```
 
-例如，临时允许在前厅后空翻，失败倒地，不扣血。先核实人物加值和当前回合。
+每一批改动是一个事务。`--rev` 可核对刚读到的版本，`--uid` 是同次写入的去重编号。多个步骤用不同 `--step`。同一请求下重试同一个步骤要用同名、同内容，回执中 `replayed=true` 表示沿用了已提交结果。省略步骤名和 uid 时，相同内容会复用步骤。两次相同伤害若确实是两次打击请指定不同的步骤名。不要把已写入的内容再次附在 reply 上。
 
-```json
-[
-  {
-    "op":"check","to":"p1","label":"后空翻，失败会倒地","expr":"1d20+1","dc":15,"mode":0,
-    "cost":"action","seconds":6,"success":"你稳稳落地。","failure":"护膝一滑，盾沿撞在地板上。",
-    "fail_ops":[{"op":"stat","id":"$actor","set":{"prone":true}}]
-  }
-]
-```
+`./dm simulate @改动.json --actor p1` 在副本返回 `changed` 和 `events`。模拟骰面无效，正式掷骰须在原请求操作。`apply` 在宣告外编辑桌面，`play p1` 在宣告外调用一个快捷指令。保存中断时先看原请求和已记步骤，沿用同一个票号或骰键。
 
-`check` 和 `offer` 可加 `target`、`range`（默认 5 尺）、`expect`（目标应保留的字段和值）、`items`（须仍然携带的编号）、`pay`（确认后才收取的代价）。`cost` 取 `free / action / bonus / interact`。通常允许撤回。`required:true` 只用于已经触发的强制豁免。resolve 已经保存了检定结果，无需额外请求旁白。`view.ticket` 只含显示文案、可选项和可见检定数据。`answer` 需携带票号和其中一个选项，旧票无效。`dice_policy` 可开关实体骰。仅在 `ticket.report_count` 存在时，`answer` 可带等长的 `reported` 原始 d20 数组。
+## 自动主持专用调用
 
-开桌时加 `--physical`，或用 `[{"op":"dice_policy","physical":true}]` 改变活桌。个人先攻、豁免、专注、死亡豁免以及符合条件的 d20 检定允许报点。报出的骰面按原始值计，优势或劣势时报告两颗。服务器加上修正值，记录骰面来源。自由骰、攻击和暗骰仍由团桌处理。
+自动主持只操作当前请求，无需从正文猜测请求号。读工具包括 `vesper_catalog`、`vesper_status`、`vesper_view`、`vesper_world`、`vesper_measure`、`vesper_preview`、`vesper_simulate`、`vesper_frame`、`vesper_journal` 和 `vesper_recap`。
 
-`witnesses p1 --range 30 --hearing` 从 p1 的位置查同室目击者和听众。用 --blind 忽略视觉。玩家发言只传到同室玩家。仅在角色实际说话或展示物品时，使用 perceive 与 remember:true 给目击者或听众留下对应记忆。听到的说法保留为未经核实的原话。
-
-## 事物、地点和装配
-
-寻路时，队友所在格是可以经过的困难地形，每经过一格另加 5 尺消耗，不能作为预定终点。`preview.cost` 是实际消耗，规则记录里的行走距离按经过格数统计。
-
-编号匹配 `[A-Za-z][A-Za-z0-9_-]{0,47}`。保留 `gm`、`team`、`p1` 到 `p4` 和 `p1_g0` 一类初始物品编号。每格 5 尺。`at:[x,z]` 是物件占地的西北角，零起算，向东、向南为正。界面行列号从 1 开始。前端场景 1 单位对应 1 格，Y 轴向上。`size:[宽,深]` 默认一格。斜走花一格，不能挤过墙角。
-
-```json
-[
-  {"op":"spawn","entity":{"id":"cup","name":"铜杯","model":"bottle","kind":"item","room":"kitchen","at":[3,2],"desc":"一只带凹痕的杯子。"}},
-  {"op":"attach","id":"cup","to":"bench","socket":"table"},
-  {"op":"memory","id":"cup","text":"杯底有旧水渍。"}
-]
-```
-
-| 用途 | 操作约定 |
+| 工具 | 参数和作用 |
 | --- | --- |
-| 创建和移除 | `spawn.entity` 放置新事物。`grant.entity` 加 `to` 放入指定角色行囊。`edit.id/set` 修改非玩家属性。`remove.id` 移除，不可删除玩家或直接删掉参战敌人。处理关联的容器、子物件和门时保持引用有效。 |
-| 归属与挂点 | `give.id/to` 移交旧物。`attach.id/to/socket` 挂在场景实体上，已有 `hand/head/back/nostril/muzzle/shelf/table`。`detach.id/room/at` 独立放置。`route.id/at` 在当前板上寻路。`relocate.id/room/at` 用于非战斗的主持调度。 |
-| 场景 | `room.area` 建立房间，最少提供 `id,name,floor,theme,size,intro`。`set_room.id/set` 编辑。两侧各 `spawn` 一个 `kind:door`，再 `link.id/other` 双向连接。`patch_scene.room/decor` 整体替换装饰。`weather.room` 可加 `fog,energy,tint,light`。 |
-| 属性与状态 | `stat.id/set` 修改生命、上限、护甲、命中、伤害、速度、法术位、技能等。`status.id/set` 调整角色名、外观、职业描述。`effect.id/key/value` 支持固定伤害 `damage`、治疗 `heal`、一般状态。`null` 清掉一般状态。`damage.id/expr/type` 按骰式结算伤害。 |
-| 交战 | `fight.room` 开始先攻，`peace.room` 暂停。`tactic.id/strategy` 设 `threat / finish / hold`，可附 `focus` 优先目标。`clock.seconds` 推进非战斗时间。`extinguish.id/residual` 减弱或结束火势。 |
-| 临时区域 | `{"op":"zone","id":"mist","room":"street","at":[5,4],"kind":"fog","radius":20,"duration":60}`。单位为尺和秒，持续 0 表示不自动到期。`kind` 可用 `fog/light/mark`。可加 `color/name/focus`。`{"op":"unzone","id":"mist"}` 移除。 |
-| 信息与记忆 | `memory.id/text` 记主持私有事实。`flag.key/value` 存世界状态。`reveal.id/to` 让一名玩家发现隐藏物件，`recall.id/to` 清除其对该物件的当前细看与重试记录，历史团志保留。`annotate.id/to/label/text` 单独补充观察结果。 |
-| 感知与镜头 | `note.text/to` 直接叙述。`perceive.id/text/range` 基于来源、距离、视线和听觉分发，默认 `sight:true,hearing:false`。`ping.room/at` 标点。`camera.to` 可附 `at,zoom,yaw,pitch,grid`，角度用度，缩放 0.65–3。 |
-| 新动作 | `bind.id/key/command` 令物体出现专属按钮，`unbind.id/key` 移除。`command` 包含 `label,ops`，可含 `confirm,cost,seconds,when,know,items,scope`。`when` 按旗标比较，`know` 按该玩家已知线索，`items` 按持有物。`scope` 为 `scene`、`carried`、`held` 或默认的 `either`，分别限场景、随身、手持或不限。 |
+| `vesper_read` | `source` 可取 book、pdf、module、layout、cast、skills、actions、protocol、journal、character、notes、designs。长文用 query、offset，PDF 传 page，人物卡传 player。团志可传 player、after、before、limit、recent，`delivered_to` 记录送达，不代表角色听见。 |
+| `vesper_resolve` | `cmd` 或 `steps`，另可传 `step`。只执行所选快捷指令。数组整批写入。 |
+| `vesper_adjudicate` | `ops` 和可选 `step`。可多次提交不同步骤。带 key 的实骰单独一批。 |
+| `vesper_reply` | `text`、可选 `audience`、`ops`、`pages`。非空则交付。空正文预备附加改动，返回 `prepared=true,saved=false` 后用最终 JSON 交付。预备不含新掷骰。若明确指定预备受众，最终受众只可收窄。 |
+| `vesper_engine` | `target,key,brief`，将外观与动态交给独立制作 Agent。拿到 key 后随当前操作挂载。无需等制作完成。 |
 
-`./dm catalog` 是可机读的动词、工具、模型、几何部件、职业与能力表。`server/director.py` 还定义了供模组触发器使用的条件和流程操作。门两侧开合联动。`kind` 支持 `prop/item/container/door/foe/npc`，玩家由入桌建立。敌人需 `hp,maximum`，可带 `ac,hit,damage,dex,init,speed,swings,resist,immune,drain,phase`。`block` 控制占地，`opaque` 控制视线。`wall` 取 `N/E/S/W`。纯装饰 `decor` 不可拾取，重要的互动对象应放入 `things`。
+按 `request.text` 处理玩家最后发送的整句，先检查 `steps`、`check` 和 `dm_rolls`。工具参数出错时读回执、更新参数或改用直接记录。`committed=false` 表示这一次没有写入。不要把工具报错写进剧情。没有改动直接答复。若调用非空正文工具已经交付，最终正文留空。
 
-云雾术由玩家选择 `cloud` 和 `at`，确认后消耗动作与一环位。中心保持在原格，20 尺半径，受伤时可能需要专注检定，`dismiss` 放弃专注。雾会拦截依赖视线的法术和细看。桌面仍标识已知棋子，可对已知位置尝试近战和射击。雾内匿踪和未知位置由主持人判断。
+### 分席与人物记忆
 
-在 5 尺外、30 尺内使用 `gaze` 原地观察。视觉线索的 `range` 默认 5 尺，可提升至 30 尺。`gaze` 与 `inspect` 分别触发同名钩子。前者不靠近，不能取得仅可触摸或贴近发现的线索。暗骰按同一线索、角色、照明条件复用，不能靠重复点选刷结果。
+玩家原文默认只给本人和 DM。`self` 指行动者，`scene` 指宣告时同室的席位，`team` 指全桌。以上都是地址。还能用 `p2` 或 `p1,p3` 跨室点名。操作的 `to` 也能给席位数组或当前房间编号。仅供幕后记录时用允许 `gm` 的操作。`scene` 不随本次动作迁移。主持自行判断谁看见、听见和理解到哪一步。
 
-门和拱门可设 `sight` 表示门口能看到的纵深，默认 15 尺，0 禁用，最多 30 尺。门开、角色在 5 尺内且视线通畅时，`view.here` 里的门会有 `outlook`。其 `objects` 仅含门内视野里的可见造型，排除隐藏、附着、`concealed:true` 和未出柜的物体。`right/depth` 是相对门框向右和向前的格数。此时还没有访问目的地，不能隔着门拾取或攻击。
+下面是 `vesper_reply` 的预备参数。p2 收到玩家原话，p3 只收到描述，NPC 只记下主持写明的见闻。只有确定整句都能公开给 p2 时才用 `share`。有内心想法、场外说明或秘密时优先只转述可知部分。
 
-## 每个新团的特化
+```json
+{
+  "text": "",
+  "ops": [
+    {"op":"share","to":["p2"]},
+    {"op":"journal","to":"p3","text":"门那边传来短短两声低语。"},
+    {"op":"memory","id":"rose","text":"她看见那人俯下身，没听清说的是什么。"}
+  ],
+  "pages":[{"id":"gm","key":"约定","text":"齐安记下了暗号。"}]
+}
+```
 
-1. 将剧本拆成地点、实体、相邻出口、常态描述、条件线索和触发事件。用已给的剧本作为依据，另写文字与布景。`modules/death_house.json` 是可直接使用的模组。`tools/death_house.py` 是其作者源。引擎加载 JSON，开桌后存为该桌独立快照。
-2. 查看 [风车座钟扩展](../examples/clock.json)。它用 `assembly`、`parts`、`bind`、`perceive` 和 `memory` 构建一只原本不存在的座钟。`parts` 可附加在常规模型上。部件 `shape` 取 `box/ball/cylinder/rod/light/model/picture`。`at:[x,y,z]` 为模型局部单位，`rotate` 是三个角度，`color` 为六位 RGB，材质 `plain/metal/wood/glow`。`picture.image` 为所有客户端 `client/art` 中已存在的 PNG 基名。禁止脚本、网络地址和文件路径。每组最多 160 个部件、3 盏灯、14 个预制模型。
-3. `desc` 只写远看能知的内容，`detail` 写接近细查后的常态，柜子可另设 `exterior`。`clues` 各有独立 `key/dc/text`，可附 `skill,visual,ops,close_parts`。`close_parts` 只在发现后发给该席位，且仅近看绘制。`hidden:true` 的物件要由 `reveal/discover` 等揭示。避开远景发光、按钮、提示和名称剧透。`on` 可响应 `near,inspect,open,close,enter,take,use,attack,break,defeat,ignite,douse` 等事件，`once` 配旗标控制全桌一次性效果。
-4. `starts` 定义入口、位置、时间、随身物品和分支初始化。可用 `carry,patch,add,first_stats,first_items,worn,crossings,flags` 重建开局，保留原始团桌。`terrain.water` 与 `terrain.platforms` 控制水面和高台。场景主题可选 `street/manor/stone/dust/terrace/attic/crypt`。
+收到预备回执后，最终 JSON 先写 `audience`，再写 `text`。只有选定席位收到流式正文。临时行没有团志序号，中断时撤回，最终只写一次。
+
+```json
+{"audience":"self","text":"齐安轻轻点了一下头。"}
+```
+
+`journal` 发 DM 台词，`share` 只在当前请求转发原文并去重。`memory` 追加实体记忆。`page` 按 `id=gm` 或玩家编号替换一个 `key` 章节，`text=""` 删除。`pages` 是省略 op 的 page 数组。玩家卡片和团志在同一版存档导出。人类主持可以在 `reply --ops` 内附同样的操作。
+
+### 实骰与检定
+
+需要玩家亲投时提出检定，描述尝试和风险，等玩家确认。检定是一张属于该席的票，与其他宣告相互独立。
+
+```json
+[{"op":"check","to":"p1","label":"拨开铜锁","expr":"1d20+3","mode":0,"dc":12}]
+```
+
+DC 可省，默认私有，`show_dc:true` 才显示。`mode` 为 0、1、-1，分别对应普通、优势、劣势。优势或劣势适用于单颗 d20。`offer` 仅提出选择。不同席位可以同时确认各自的检定。已签发的票只在被消费、撤回或替换时失效。每席同一时间展示一张票，可加 `replace:true` 替换或用 `dismiss` 清除。`clear_vote` 清除旧版团队休息投票。
+
+- 玩家点「确认投骰」后收到唯一的 `receipt.dice`，原票消耗。新请求里的 `check` 包括 ticket、label、choice、dice，以及已有的 attempt、requested_by、dc。只记录骰面、保留值、修正和总数。由主持决定成败、花费和下一步。旧票中的脚本仅作参考。
+- 玩家说“投”可用 `{"verb":"answer","ticket":"当前票号","choice":"roll"}`。本人明确报实体骰且有 `report_count` 时附 `reported:[17]` 等原始骰面。不能把玩家手填的总数作为程序骰。
+- 主持要先看一次实骰时，使用下面的 `vesper_adjudicate`。重读同一 key 必须沿用骰式、模式和受众。可连续掷多种骰，默认只发主持。`roll_key` 能引用本请求里已记的骰，`"$check"` 引用玩家这次检定。
+
+```json
+{"ops":[{"op":"roll","key":"guard_save","expr":"1d20+2","to":"gm"}]}
+```
+
+`hit` 只返回命中骰与 AC 差值。`attack`、`shoot` 只做对应比较，`flame` 只投敏捷豁免。暴击、抗性、伤害类型、豁免结果和对手反应由主持决定。`damage` 对 hp 或 durability 减去净值，最低为零。`heal` 增加记录，不推测恢复上限。需要其他数值直接 `stat`。不会猜测死亡、失去意识、资源消耗或新回合。
+
+```json
+{"step":"strike","ops":[
+  {"op":"damage","id":"shade","amount":5,"by":"p1"},
+  {"op":"spend","id":"p1","cost":"action"},
+  {"op":"track","order":["p1","shade"],"round":2,"active":"shade","to":["p1"]}
+]}
+```
+
+## 地图、距离与展示
+
+每格 5 尺。房间坐标 `at=[x,z]` 从西北角的 [0,0] 起向东、向南增大。玩家文字中的列、行从 1 开始。整层坐标 `map_at=origin+at`。房间有 `map_level` 与 `origin`，同层打开的门连成一张地图。`world --room` 返回实际通道格，`view` 的 `floorplan` 仅含该席的房间、连接、其他棋子和区域。
 
 ```sh
-./dm compose --out .local/clock-house.json @examples/clock.json
-./dm validate .local/clock-house.json
-./run -t clock-test --module .local/clock-house.json --start foyer
+./dm measure p1 p2
+./dm measure p1 --room hall --at '[4,5]'
+./dm measure p1 --range 30
+./dm preview p1 '{"room":"hall","at":[4,5]}'
+./dm preview p1 '{"target":"mirror"}'
 ```
 
-`compose` 只允许静态布景操作，拒绝覆盖已有输出。支持多个按序扩展文件。`validate` 逐个开局模拟四个席位加入并生成公开视角。实际路径、叙事和发现条件仍需试玩。有角色已在场时，用备份后的一次 `apply` 调整当前桌。
+`measure` 可以跨关闭的门量距离。`grid_ft` 是两物件占地最近格的格距，`straight_ft` 为同一对格心的直线距离，`delta`、`segment` 给方向和端点。`intersections`、`rooms`、`doors` 与 `zones` 供主持判断途中有什么。不同地图层只报告 `same_level=false`。只传源点时返回同层邻近物，`range` 按格距筛选。旧 `witnesses` 命令只列邻近人物，不判断听觉和视觉。
+
+`preview` 仅依照本席画面画参考线。`path` 是同室路径，`map_path` 是全层路径，`cost` 只表示参考线长度。无连线时为 null。DM 仍可叠放、跨层摆放或指明任意有效落点。`relocate` 只摆棋，`route` 可以另附以落点结束的 path 或 map_path。`animate:true` 将纯动画同步给能显示整条路径的席位，不包含原话。快捷 `move` 能按当前画面连线时默认带动画。经过实际通道才留下对应门的历史。直接摆放不推断通道。
+
+```json
+[
+  {"op":"relocate","id":"p1","room":"hall","at":[4,5]},
+  {"op":"relocate","id":"p2","level":"house","map_at":[14,10]},
+  {"op":"zone","id":"mist","name":"薄雾","kind":"fog","room":"hall","at":[4,5],"radius":20,"duration":60},
+  {"op":"display","id":"shade","to":"p2","visible":false}
+]
+```
+
+- `display` 可控制同层房间或棋子。true 固定显示，false 隐藏，null 恢复默认。当前席所在房间和自己的棋子是画面锚点。藏在容器、背包和挂点中的物件按归属展示。开门与遮住秘密同批提交。撤回显示不会抹掉已发送的文字。
+- `reveal`、`recall` 更新一席对物件的个人记录。`annotate` 写个人 detail，可带 variant、focus、close_parts。同层另一房间的物件显示在本席地图时，也可回看自己获准的细节。`inspect`、`gaze`、`look` 和 `custom` 返回主持参考资料。发现什么、要不要靠近、谁能看清由 DM 裁定。
+- `zone` 和 `unzone` 标记或去掉 fog、light、mark 圆区。可用 `to` 指定席位或 `gm`，`display` 可分席调整。时长与专注归属供查阅。`clock` 明确传 seconds 增减，或以 set 写当前秒数。火、雾、休息、照明、时钟都没有自动结算。`camera` 与 `ping` 只操作镜头和标记。
+
+## 人物卡、物件与扩展
+
+```json
+[
+  {"op":"stat","id":"p1","set":{"hp":8,"slots":1,"prone":false}},
+  {"op":"resource","id":"p1","key":"铜针","value":2},
+  {"op":"effect","id":"p1","key":"wet","value":true},
+  {"op":"page","id":"p1","key":"装备来历","text":"铁匠送了我两根铜针。"}
+]
+```
+
+`stat`、`edit`、`status` 写明最终字段。`resource` 的 value 可以是整数、短文本或 null，`delta` 增减自定义计数。`effect` 用 null 移除标记。`track` 跨房记录顺序、轮次、当前人物、先攻数值和受众。可局部更新，空 order 或 `peace` 清除。`fight` 是同一工具的兼容名。`spend` 显式记动作或移动，`end` 只清当前人物标记。回合表、票据、倒地与生命值都不会禁止玩家发言。
+
+`spawn` 添加棋子，`grant` 创建持有物。改位置用 `relocate`，改持有人用 `give`，收入容器用 `store`，挂在物体上用 `attach`，解除用 `detach`。`remove` 撤下物件，`restore` 可指定落点恢复。玩家席位本身保留，用 display 控制位置展示。`room`、`set_room`、`patch_scene`、`weather` 编辑场景。两扇门用 `link` 和 `unlink` 管理配对。`open` 仅同步两面门扇，`enter` 移到配对出口。`bind`、`unbind` 管理起草标签。操作内的 `$actor` 和 `$room` 引用当前行动者及其所在房间。
+
+`fx` 只播放一次画面。例子是 `{"op":"fx","actor":"p1","target":"shade","fx":"flame","to":["p1","p2"]}`。只有画面里包含两个目标的收件席位才收到事件。可选 attack、slash、miss、shoot、flame、bolt、spark、missile、water、heal。不会掷骰、扣血、灭火或写入团志。玩家如果躲在门后，可以单独给他一段 `journal` 描述。
+
+`design` 注册造型，`visual` 挂载一个外观层，`design:null` 卸下。`fit` 把现场物件改为护甲并穿戴，ac 是含盾的最终数值，seconds 只按指定值推进。`toggle_armor` 可以穿脱已持有的护甲并还原此前的调整。直接转交、移动或删除物件只清装备引用。如需更改数字请另写 stat。参见[狼盔](../examples/wolf.json)、[银鸦](../examples/raven.json)和[灯蛾](../examples/moths.json)。
+
+## 预览画面与特化新团
+
+```sh
+./dm frame p1 --renderer web --grid --labels --out .local/试摆.png
+./dm frame p1 --mode inspect --target mirror --out .local/镜框.png
+./dm frame p1 --mode doorway --target bedroom_nursery --out .local/门后.png
+./dm frame p1 --ops @examples/clock.json --target clockwork --out .local/座钟.png
+./dm compose @examples/clock.json --out .local/带钟的房子.json
+./dm validate .local/带钟的房子.json
+```
+
+frame 是所选玩家视角的只读快照。样例目标需在对应席位的画面里。输出 PNG 使用未占用的新路径。模式有 board、inspect、doorway、map、routes、bag、sheet。可选 web 或 godot 渲染器。`--ops` 预览整批改动。`compose` 把布景操作叠加到每一种开局都能验证的模组，输出新文件。用 `./run --module 路径 -t 新桌名` 开团，可预存区域、造型、容器关系、人物记忆、幕后笔记和场景标记。开局卡片的 first_stats 可按职业索引提供数值与自定义计数。开局后再做依赖具体席位的配置。新增外观材料及造型格式查 `catalog` 与[制作 Skill](../skills/vesper-engine/SKILL.md)。
 
 ## MCP 与玩家接口
 
-`./dm -t bedroom mcp` 启动本地 stdio MCP 服务。配置例子中的绝对路径要换成实际位置。
+本机用 `./dm -t 桌名 mcp` 开启逐行 JSON-RPC。`tools/list` 查看准确 schema，工具名为 `vesper_` 加 `catalog/status/agent/character/notes/view/frame/world/measure/witnesses/journal/recap/inbox/preview/simulate/apply/play/resolve/adjudicate/reply/roll/sync` 中的一项。自动主持的写权限绑定当前请求。MCP 有本地桌主权限，不对玩家开放。
 
-```toml
-[mcp_servers.vesper]
-command = "/absolute/path/to/vesper/dm"
-args = ["-t", "bedroom", "mcp"]
-```
+玩家用 JSON POST 和 `Authorization: Bearer 席位码`，成功包含 `ok,data,protocol=2,dm_api=2,bridge`。席位由凭证确定。网页资源和本机开团服务单独提供。请只在可信网络内使用明文 HTTP。
 
-工具名为 `catalog / status / agent / character / notes / view / frame / world / witnesses / journal / recap / inbox / preview / simulate / apply / play / resolve / reply / roll / sync`，每个都加 `vesper_` 前缀。`tools/list` 返回输入 schema。`apply,play,resolve,reply,roll` 都接受 `rev,uid`。MCP 授予本机受信任主持权限。不要将其暴露给玩家或直接将第三方聊天文本拼接到 shell 命令。
-
-网络端接受 JSON POST，使用 `Authorization: Bearer 席位码`。请求体上限 16 KiB。成功返回 `ok/data/protocol/bridge`。所有操作按凭证确定席位。明文 HTTP 只用于可信局域网。
-
-| 接口 | 参数与可见范围 |
+| 接口 | 参数与返回 |
 | --- | --- |
-| `/join` | `name,role` 绑定或重连本人席位 |
-| `/view` | `since` 轮询本人视角。`dialogue` 是两种发言，`events` 供动画使用 |
-| `/preview` | `at` 可配 `room`，或传 `target`。仅读取路径 |
-| `/relief` | `target` 查当前席位获准近看的精细模型。无权选择模型变体或文件 |
-| `/declare` | 只收 `uid,rev,text`。拒绝附带角色、动词、目标或操作的请求。旧版 `/act` 已停用 |
-| `/roll-check` | 只收 `uid,rev,ticket`。确认本席当前的 `check` 票号，返回 `receipt` 和本席 `view`。不接受指定骰式、结果、报点、角色或命令 |
-| `/retry` | 自动主持模式下只收 `{"rev":当前整数版本}`。只恢复本席首条可重试的原请求。返回本席新视角。版本过期、无可重试项、非本席或重复提交返回 409 |
-| `/journal` | `after` 翻阅本人当时可见的发言，每页最多一百条。`speaker` 只取 `player` 或 `dm` |
-| `/recap` | `after` 只读统计，供需要复盘的客户端使用 |
+| `/join`、`/view` | name、role 绑定席位。view 可带 since 和 watch，返回本人投影和临时正文。 |
+| `/declare` | 严格为 uid、rev、text。只提交最终文字。旧 `/act` 不执行命令。 |
+| `/roll-check` | uid、rev、ticket。核对本席票号，按原骰式只投一次。同一 uid 重传取回原回执。 |
+| `/retry` | 当前 rev。只重排本席中断的自动主持请求。已写入的结果保留。 |
+| `/preview`、`/relief` | 分别读取本席路线和已公开的精细造型。 |
+| `/journal`、`/recap` | 可带 after，返回本席团志或个人复盘。 |
+| `/agents`、`/agents/call`、`/effort` | 仅本机桌主席位。分别查询调用列表、单次调用和设置角色推理等级。 |
+| `/transcribe/whisper`、`/transcribe/codex` | 单声道 16 kHz 16 位小端 PCM，最多 30 秒。只返回转写，动作仍由 declare 提交。 |
 
-同源 GET 仅服务浏览器公开资源。只有桌主以 `--web` 启动本机大厅时，回环地址加本次进程临时令牌才能使用 `/desk`、`/desk/start`、`/desk/invite`。席位码不能当桌主令牌用。主持写入仍经本地 CLI 或 MCP 执行。
-
-新客户端仅在 `ticket.roll_now` 为真时显示「确认投骰」，连接旧服务器时仍可用文字回应。确认时服务器在同一事务内核对原票号与现场条件，按已定的骰式和优势或劣势掷骰，支付代价并保存结果。请求使用原 `uid` 重试会返回相同的 `receipt.dice`。换新编号再次确认已消费的票号会被拒绝。
-
-确认只排入一条 `outcome`。Agent 收到的 `request.check` 含 `label,dc,dice,passed`，可用时还带发起检定的原话 `attempt`。`dice` 记录原始骰面、取值、加值和总数。`facts` 仅含实际发生的结果。私有检定的内容和骰面不会加入公开发言。
-
-本人有中断时，`/view` 携带 `handoff: true` 和 `interruption`。其中 `reason` 为分类，`retry` 表示原请求是否可继续，`narration` 表示只剩叙述。其他席位看不到这些诊断。重试不会写入玩家发言，不接受请求号、动作、目标或补充文字。没有新草稿时用原发送键重试。桌主模式禁用该接口。
-
-桌主可从 `inbox` 读取 `handoff_reason`。旧版的 `ruling` 表示主持主动转交。当前的 `no_reply` 表示提醒后仍未交付答复，`protocol` 表示工具协议不兼容。还可能出现 `timeout`、`network`、`login`、`limit`、`missing`、`cli`、`invalid` 和 `internal`。转交回执在 SQLite 的 `receipts.action` 中保留请求号、阶段、原因及 Unix 时间。不会把模型的原始错误流写进团志或转交记录。没有原因字段的旧转交、`manual` 和 `legacy` 由桌主接手。
-
-玩家发言和队列操作只更新 `rev`。裁定等现场变更同时更新 `world_rev`。对于未执行的宣告，重试前后复核原现场版本，过期显示 `stale`。对于已有 `facts` 的结果，沿用原受众补充叙述。允许附上文字笔记和公开装饰层，不能改变数值、移动物件或重新掷骰。设置物件的 `commands.<key>.dm_only` 为 `true` 可将互动留给主持。仅当对象可见且条件满足时，自动主持才会看到该键和标签，玩家端不显示该动作。
-
-桌主的 `table.sqlite` 保留完整事件。`resources.json` 保存可读资源，`journal.md` 保存玩家与 DM 的文字，包含各席位私有回复。每席导出一份 `character-p1.md` 等人物卡，另有 `dm-notes.md`。这些文件使用相同的存档版本，写盘中断可用 `./dm sync` 同步。用上文的操作修改原记录，直接编辑导出文件不会回写存档。不向玩家分发这些文件、席位密钥或模组底稿。
+不同席位的历史、语音、草稿、检定票和玩家身份独立。引擎校验编号、坐标、结构、渲染资源、席位权限、版本与重复写入。这些校验保护存档和展示，玩法上的限制由主持决定。

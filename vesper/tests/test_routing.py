@@ -17,7 +17,7 @@ def move(x,z):
     return dict(route="move",at=[x,z],target="",reason="走路")
 
 def line(who="jo"):
-    return dict(route="roleplay",at=[],target=who,reason="询问姓名")
+    return dict(route="roleplay",audience="scene",at=[],target=who,reason="询问姓名")
 
 class DispatchTest(unittest.TestCase):
     def setUp(self):
@@ -125,8 +125,14 @@ class DispatchTest(unittest.TestCase):
     def test_hidden_enemy(self):
         self.blocked(dict(kind="foe",hidden=True,hp=10,maximum=10))
 
-    def test_fire_changes_elsewhere_when_clock_advances(self):
-        self.blocked(dict(at=[0,0],burn=-59,fire=1))
+    def test_remote_fire_does_not_advance_when_walking(self):
+        m=scene()
+        m["things"].append(dict(id="fire",name="炭火",model="candle",kind="prop",room="studio",at=[0,0],burn=-59,fire=1))
+        self.create(m)
+        self.say("禾走到第 6 列第 4 行。",move(5,3))
+        self.assertEqual(self.table.state()["clock"],0)
+        self.assertEqual(self.table.state()["things"]["fire"]["fire"],1)
+        self.assertEqual(self.table.view(self.token)["me"]["at"],[5,3])
 
     def test_dialogue_uses_own_memory_and_goes_to_original_audience(self):
         m=scene()
@@ -137,19 +143,30 @@ class DispatchTest(unittest.TestCase):
         self.table.join(other,"七",1)
         self.table.direct([dict(op="memory",id="ed",text="另一人的秘密")])
         self.worker.agents.set("roleplay","xhigh")
-        self.say("你叫什么？",line(),dict(route="reply",text="「乔。」",reason=""))
+        self.say("你叫什么？",line(),dict(route="reply",text="「乔。」",memory="我向禾自称乔。",reason=""))
         self.assertEqual(self.table.dialogue(other)[-1]["text"],"「乔。」")
         self.say("你再说一次。",line(),dict(route="reply",text="「乔，听见了？」",reason=""))
         instructions,effort,packet,tools=self.prompts[-1]
         self.assertIn("vesper-roleplay",instructions)
         self.assertEqual((effort,tools),("xhigh",[]))
         self.assertNotIn("另一人的秘密",packet)
-        self.assertIn("「乔。」",json.loads(packet)["memory"])
+        self.assertEqual(["我向禾自称乔。"],json.loads(packet)["memory"])
         self.assertEqual(self.table.state()["memory"]["ed"],["另一人的秘密"])
         q=self.say("你能带我进去吗？",line(),dict(route="dm",text="",reason="需要移动"))
         self.assertEqual(q["reply"],"主持接手。")
         self.assertIn("你能带我进去吗？",self.prompts[-1][2])
-        self.assertEqual(len(self.table.state()["memory"]["jo"]),4)
+        self.assertEqual(self.table.state()["memory"]["jo"],["我向禾自称乔。"])
+
+    def test_roleplay_knows_only_what_was_retained(self):
+        m=scene()
+        m["things"].append(dict(id="jo",name="乔",kind="npc",model="villager",at=[2,3],room="studio"))
+        self.create(m)
+        self.say("（我想找船票。）我只说「晚上好」。",line(),
+                 dict(route="reply",text="「晚上好。」",memory="",reason=""))
+        self.assertNotIn("jo",self.table.state()["memory"])
+        self.table.direct([dict(op="display",id="jo",to="p1",visible=False)])
+        self.assertEqual(self.say("乔？",line())["reply"],"主持接手。")
+        self.assertEqual(len(self.prompts),4)
 
     def test_router_failure_hands_off_once(self):
         self.create()

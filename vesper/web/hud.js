@@ -60,7 +60,7 @@ function party(v) {
     const me=p.id===v.me.id;
     return '<button data-act="player" data-id="'+esc(p.id)+'" class="member '+(me?'self':'')+'" title="'+esc(p.role+' · '+p.location)+'">'+face(p.face)+
     '<span class="cardinfo"><strong>'+esc(p.name)+(me?' <small>你</small>':'')+'<em>'+(me?icon('shield',14)+v.me.ac:'')+'</em></strong>'+
-    '<span class="hp"><i style="width:'+Math.min(100,Math.max(0,p.hp/p.maximum*100))+'%"></i></span><small>'+esc(p.near?p.role:p.location)+'<em>'+p.hp+' / '+p.maximum+'</em></small></span></button>';
+    '<span class="hp"><i style="width:'+Math.min(100,Math.max(0,p.hp/Math.max(1,p.maximum)*100))+'%"></i></span><small>'+esc(p.near?p.role:p.location)+'<em>'+p.hp+' / '+p.maximum+'</em></small></span></button>';
   }).join('')+'<button data-act="switch" class="seat-link">'+icon('party',16)+(v.party.length>1?'同伴与席位':'邀请同伴')+'</button>';
 }
 export function header(ui) {
@@ -68,7 +68,7 @@ export function header(ui) {
   panel('location','<div class="heading">'+badge()+'<div><h1>'+esc(v.title)+'</h1><div class="sub">'+esc(r.floor)+' <i>／</i> '+esc(r.name)+'</div></div></div>'+
     '<div class="time"><span>'+icon('clock',16)+esc(v.time)+'</span><small>'+icon(v.me.bright?'sun':'moon',15)+esc(v.me.obscured?'雾中':v.me.bright?'明亮':light[r.light]||'微光')+'</small></div>');
   panel('party',party(v));
-  panel('order',v.round?'<div class="initiative"><strong>第 '+v.round+' 轮</strong>'+v.order.map(e=>'<button data-act="select" data-id="'+esc(e.id)+'" class="'+(e.active?'current':'')+'">'+e.value+' '+esc(e.name)+'</button>').join('')+'</div>':'');
+  panel('order',(v.round||v.order.length)?'<div class="initiative"><strong>第 '+v.round+' 轮</strong>'+v.order.map(e=>'<button data-act="select" data-id="'+esc(e.id)+'" class="'+(e.active?'current':'')+'">'+(e.value==null?'':e.value+' ')+esc(e.name)+'</button>').join('')+'</div>':'');
   camera(ui);
 }
 export function camera(ui){
@@ -81,22 +81,22 @@ function resources(v){
   const m=v.me,t=m.turn,stats=[];
   const stat=(i,txt,state='')=>stats.push('<span class="'+state+'">'+(i?icon(i,15):'<i></i>')+esc(txt)+'</span>');
   if(v.round){
-    stat('boot',(t.move||0)+' 尺');
-    for(const [key,label] of [['action','动作'],['bonus','附赠'],['react','反应'],['interact','交互']])stat('',label,t[key]?'ready':'spent');
+    stat('boot',t.move==null?'速度 '+m.speed+' 尺':t.move+' 尺');
+    for(const [key,label] of [['action','动作'],['bonus','附赠'],['react','反应'],['interact','交互']])if(key in t)stat('',label,t[key]?'ready':'spent');
   }else stat('boot','速度 '+m.speed+' 尺');
   if(m.slot_max)stat('star','法术位 '+m.slots+'/'+m.slot_max,'sky');
   if(m.wrath_max)stat('bolt','风暴之怒 '+m.wrath+'/'+m.wrath_max,'gold');
   if(m.spells.includes('shoot'))stat('shoot','箭矢 '+m.arrows,'gold');
   if(!v.round)stat('roll','生命骰 '+m.hd_left+'d'+m.hd);
   if(m.focus)stat('cloud',m.focus,'sky');
-  stat('',v.ended?'冒险落幕':m.dead?'阵亡':m.prone?'倒地':v.round?v.active===m.id?'你的回合':'战斗中':'自由探索','state');
+  stat('',v.ended?'冒险落幕':m.dead?'阵亡':m.prone?'倒地':v.round?v.active===m.id?'你的回合':'回合中':'自由探索','state');
   return stats.join('');
 }
 export function toolbar(ui) {
   const v=ui.v,m=v.me;
-  const skills=['attack',...m.spells];
+  const skills=['attack',...m.spells.filter(k=>Object.hasOwn(actions,k))];
   if(m.cantrips?.includes('light'))skills.push('light');
-  if(m.prone&&m.hp>0)skills.push('stand');
+  if(m.prone)skills.push('stand');
   skills.push('more');
   ui.shortcuts=skills;
   const keys=[...skills,'bag','rest','roll',...(v.round?['end']:[])];
@@ -126,7 +126,7 @@ export function ticket(v) {
     choices=yes?{no:'撤回同意'}:{yes:'同意',no:'拒绝'};
     prompt=yes?'等待同伴确认休息 · '+v.vote.yes.length+' / '+v.vote.voters.length+' 已同意':'是否同意全队'+(v.vote.kind==='short'?'短休一小时？':'长休八小时？');
   }else if(t.kind==='check'){
-    prompt+=' · '+t.expr+(t.mode===1?' 优势':t.mode===-1?' 劣势':'')+' 对 DC '+t.dc;
+    prompt+=' · '+t.expr+(t.mode===1?' 优势':t.mode===-1?' 劣势':'')+(t.dc==null?'':' 对 DC '+t.dc);
   }
   panel('ticket','<div>'+icon('dice',26)+'<strong>'+esc(prompt)+'</strong></div><footer>'+
     Object.entries(choices).map(([k,label])=>btn(k==='report'?'report':vote?'vote':roll&&k==='roll'?'roll-check':'answer',label,
@@ -137,7 +137,7 @@ export function selection(ui){
   ui.world.selected=e?.id||'';
   ui.world.dirty();
   if(!e||e.held!==undefined)return panel('selection');
-  const tags=[e.room_name,'相距 '+e.feet+' 尺',e.wound,e.fire?'起火':'',e.obscured?'云雾遮挡':'',e.kind==='player'?e.hp+' / '+e.maximum+' 生命':''];
+  const tags=[e.room_name,'相距 '+e.feet+' 尺',e.wound,e.fire?'起火':'',e.obscured?'雾区':'',e.kind==='player'?e.hp+' / '+e.maximum+' 生命':''];
   if(['door','container'].includes(e.kind))tags.push(e.open?'敞开':'关闭');
   const choices=[];
   if(e.id===v.me.id)choices.push(btn('sheet','人物卡','teal'),btn('bag','行囊'));

@@ -34,7 +34,7 @@ class WebPackage(unittest.TestCase):
             self.assertIsNone(z.testzip())
             for f in z.namelist():
                 self.assertTrue(f.startswith("vesper-web/"))
-                self.assertFalse(any(k in f for k in (".local","__pycache__","/tests/","experiments/",".tools/")))
+                self.assertFalse(any(k in f for k in (".local","__pycache__","/tests/","experiments/",".tools/","tools/replay/")))
                 self.assertNotIn(Path(f).suffix,(".gd",".godot",".key",".sqlite",".db",".log",".env"))
         self.assertRaises(FileExistsError,bundle,self.pack)
         for file in self.folder.rglob("*.md"):

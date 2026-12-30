@@ -5,10 +5,11 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from server.bridge import dispatch, invoke, context
-from server.game import Game
+from tools.replay.bridge import dispatch, invoke, context
+from tools.replay.game import Game
 from server.primitives import Dice, RuleError
-from server.store import DEFAULT, ROOT, Table, dumps
+from server.store import DEFAULT, ROOT, dumps
+from tools.replay.table import Table
 from server.world import load_module
 from server.tools import compose, rpc, host_call
 from server.director import validate_world
@@ -83,7 +84,10 @@ class HostTools(unittest.TestCase):
         from unittest.mock import patch
         from server.render import settings
         old=self.t.state()
-        self.assertRaises(RuleError,host_call,self.t,"frame",dict(player="p1",mode="inspect",target="mirror"))
+        view=self.t.view(self.p)
+        self.assertEqual(settings(view,dict(mode="inspect",target="mirror"))["target"],"mirror")
+        self.assertNotIn("detail",next(e for e in view["here"] if e["id"]=="mirror"))
+        self.assertRaises(RuleError,host_call,self.t,"frame",dict(player="p1",mode="inspect",target="bedroom_attic"))
         self.assertRaises(RuleError,host_call,self.t,"frame",dict(player="p1",target="bedroom_attic"))
         self.assertRaises(RuleError,host_call,self.t,"frame",dict(player="p1",yaw=529))
         self.assertEqual(settings(self.t.view(self.p),dict(mode="inspect",target="elder"))["target"],"elder")
@@ -215,12 +219,17 @@ pathlib.Path(a[a.index("--output-last-message")+1]).write_text(json.dumps(dict(r
         result=compose(DEFAULT,[ops],new)
         self.assertEqual(result["entities"],len(load_module(DEFAULT)["things"])+1)
         self.assertRaises(RuleError,compose,DEFAULT,[ops],new)
-        g=Game(load_module(new,"foyer"),Dice(lambda _:20))
+        from server.game import Game as Board
+        g=Board(load_module(new,"foyer"),Dice(lambda _:20))
         g.add_player()
         self.assertNotIn("close_parts",dumps(g.view("p1")))
         g.act("p1",{"verb":"custom","target":"clockwork","key":"wind"})
-        self.assertTrue(g.s["memory"]["clockwork"])
+        self.assertIn("摆锤",g.answer["reference"]["suggestion"])
+        self.assertFalse(g.s["memory"])
         g.act("p1",{"verb":"inspect","target":"clockwork"})
+        self.assertNotIn("close_parts",dumps(g.view("p1")))
+        clue=g.answer["reference"]["clues"][0]
+        g.apply_ops([dict(op="annotate",id="clockwork",to="p1",text=clue["text"],close_parts=clue["close_parts"])])
         self.assertIn("close_parts",dumps(g.view("p1")))
         validate_world(g.s)
         self.t.direct(ops)

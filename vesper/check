@@ -33,7 +33,7 @@ def main():
         run(py,"dm","validate")
         if args.web:
             env["VESPER_RENDERER"]="web"
-            for name in ("test_floor","test_browser","test_network","test_web_pack","test_agent"):
+            for name in ("test_board","test_routing","test_streaming","test_floor","test_browser","test_network","test_web_pack","test_agent"):
                 run(py,"-m","unittest","discover","-s","tests","-p",name+".py")
             run(py,"tools/web.py",*(["--full"] if args.full else []),limit=360)
             run(py,"tools/frame.py")
@@ -51,7 +51,7 @@ def main():
         gd("render",["room_"+k for k in rooms]+[f"display{i}" for i in range((len(MODELS)+11)//12)]+["clock_seen:clockwork"])
         gd("continuous",[])
         gd("render",["level_"+key for key in ("house","upper","landing","attic","vault","depths")])
-        gd("hud",["main4","bedroom","bedroom4:map","reprise:bag","reprise:routes","held:bag","physical:report","fog",
+        gd("hud",["main4","large_party:give","bedroom","bedroom4:map","reprise:bag","reprise:routes","held:bag","physical:report","fog",
                   "battle:attack","battle:spell","reprise:draft","reprise:roll","reprise:join","battle:select:shade","battle:doorway:bedroom_nursery","glass:inspect:mirror:focus",
                   "shelf_seen:inspect:shelf","panel_seen:inspect:panel","locker_seen:inspect:locker","cradle_seen:inspect:cradle",
                   "upper_servants_seen:inspect:upper_servants","clock_seen:inspect:clockwork","ivory_seen:inspect:ivory",

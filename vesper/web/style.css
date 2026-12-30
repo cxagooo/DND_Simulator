@@ -66,6 +66,8 @@ p{line-height:1.84;white-space:pre-wrap;overflow-wrap:anywhere}
 #party{top:calc(var(--gap) + 94px);left:var(--gap);display:flex;flex-direction:column;gap:8px;align-items:start}
 .member{padding:7px 11px 7px 7px;width:201px;text-align:left;gap:11px;background:#101c21e8;border:1px solid #625942;box-shadow:0 5px 12px #0004}
 .member.self{border-color:#578b7d}
+#party:has(.member:nth-of-type(5)){max-height:max(135px,calc(100% - 282px));overflow-y:auto;overscroll-behavior:contain;padding:4px}
+#party:has(.member:nth-of-type(5))>*{flex-shrink:0}
 .face{display:inline-block;flex:none;background:url(/art/faces.png) no-repeat 0 0/200% 200%;width:50px;aspect-ratio:1;border-radius:50%;border:1px solid #c49558;box-shadow:0 0 0 2px #090e11,0 0 0 3px #8c7043b0}
 .face.f1{background-position:100% 0}.face.f2{background-position:0 100%}.face.f3{background-position:100% 100%}
 .cardinfo{min-width:0;flex:1;display:flex;flex-direction:column}

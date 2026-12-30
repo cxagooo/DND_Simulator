@@ -128,7 +128,7 @@ def campaign():
         t.create(load_module(DEFAULT,"gallery"))
         tk=t.invite()
         t.join(tk)
-        t.act(tk,"approach01",dict(verb="approach",target="suit0"))
+        t.direct([dict(op="play",actor="p1",command=dict(verb="approach",target="suit0"))])
         tracks=json.loads((ROOT/"examples/wolf.json").read_text())[0]["tracks"]
         server.posts=[]
         def respond(n,data):
@@ -141,7 +141,7 @@ def campaign():
             if n==7:
                 return call(n,"engine_deliver",tracks=tracks,description="狼首盔和带金边的披风")
             if n==3:
-                return call(n,"vesper_adjudicate",ops=[dict(op="fit",id="suit0",to="p1",design="wolf_wire_test",seconds=600,ac=18)])
+                return call(n,"vesper_adjudicate",ops=[dict(op="fit",id="suit0",to="p1",design="wolf_wire_test",seconds=600,ac=20)])
             if n==4:
                 return call(n,"vesper_reply",text="你扣好了甲带。",pages=[dict(id="p1",key="来历",text="甲来自画廊。"),
                               dict(id="gm",key="约定",text="黄昏前归还。")])

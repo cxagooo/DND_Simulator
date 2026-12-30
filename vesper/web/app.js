@@ -209,7 +209,7 @@ class Tabletop {
     this.hideHint();this.hoverKey=key;
     const e=this.find(hit.id);
     if(this.mode==='cloud'||this.mode==='pin'){
-      if(!hit.at||hit.room!==this.v.room.id)return show('请在当前房间内选点。');
+      if(!hit.at)return show('请选择地图上的位置。');
       this.world.preview(hit,null,this.mode==='cloud');
       return show(this.mode==='cloud'?'云雾术 · 半径 20 尺':'标记此处');
     }
@@ -221,11 +221,11 @@ class Tabletop {
     const label=(this.world.board.sections.get(hit.room)?.info.name||'')+' · '+(hit.at[0]+1)+' 列 '+(hit.at[1]+1)+' 行';
     show(label);
     this.world.preview(hit);
-    if(this.v.ticket.id)return;
     const apply=r=>{
       if(this.hoverKey!==key)return;
       this.world.preview(hit,r);
-      show(r.error||label+'　'+r.cost+' 尺'+(r.danger?' · 借机风险':'')+(!r.ok?' · 移动力不足':''));
+      const line='直线 '+r.straight_ft+' 尺';
+      show(r.error||label+'　'+line+(r.cost==null?'':' · 路线 '+r.cost+' 尺'));
     };
     if(this.hoverCache.has(key))return apply(this.hoverCache.get(key));
     const rev=this.v.rev;
@@ -249,8 +249,8 @@ class Tabletop {
     this.hideHint();
     if(!hit)return this.select('');
     if(['cloud','pin'].includes(this.mode)){
-      if(!hit.at||hit.room!==this.v.room.id)return this.toast('请在当前房间内选点。');
-      return this.draft({verb:this.mode,at:hit.at},ev);
+      if(!hit.at)return this.toast('请选择地图上的位置。');
+      return this.draft({verb:this.mode,at:hit.at,room:hit.room},ev);
     }
     if(hit.id){
       if(this.mode)return this.draft({verb:this.mode,target:hit.id},ev);
@@ -306,7 +306,6 @@ class Tabletop {
       if(d.kind)d.close();else this.select('');
       return;
     }
-    if(k==='rest'&&v.me.stable)return this.draft({verb:'wait'},ev);
     if(d.show(k,id))return;
     const target=id||this.selected;
     switch(k){
@@ -316,6 +315,7 @@ class Tabletop {
         return this.pick({room:id,at:arg.split(',').map(Number)},ev);
       case 'seat':return this.changeSeat(Number(id)).catch(error=>this.toast(error.message));
       case 'player':
+        if(this.mode&&targets.has(this.mode))return this.draft({verb:this.mode,target:id},ev);
         if(!this.find(id))return this.toast(v.party.find(p=>p.id===id)?.location||'远处');
         if(!this.mode&&id===v.me.id)return d.show('sheet');
         // Fall through for a targetable party member.

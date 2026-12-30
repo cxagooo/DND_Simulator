@@ -14,7 +14,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from server.bridge import INSTRUCTIONS, SCHEMA
+from tools.replay.bridge import INSTRUCTIONS, SCHEMA
 from server.store import dumps
 
 LAB = ROOT/"experiments"/"voice"

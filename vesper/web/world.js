@@ -440,7 +440,7 @@ export class World {
     const part=this.board.sections.get(hit.room);
     if(!part)return;
     const p=part.at(hit.at),b=new Batch();
-    const c=cloud?'9bc6e7':result?.error||result?.ok===false?'ee8170':result?.danger?'f2c17b':'8de6cd';
+    const c=cloud?'9bc6e7':result?.error?'ee8170':'8de6cd';
     this.path=group(this.floor);
     b.box(p.x,p.y+.047,p.z,.91,.012,.91,c+'35','film');
     for(const x of [-1,1])for(const z of [-1,1]){

@@ -3,7 +3,7 @@ import sys,json
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from server.store import DEFAULT, ROOT
-from server.game import Game
+from tools.replay.game import Game
 from server.world import load_module
 from server.primitives import Dice
 from server.catalog import MODELS
@@ -16,7 +16,7 @@ for level,view in boards():
 def save(g,key):
     (out/(key+".json")).write_text(json.dumps(g.view("p1"),ensure_ascii=False))
 def example(g,words,cmd,reply):
-    # Same two-stage path as a live DM. This disposable scene is for screenshots.
+    # Reproduce pre-board scenes for historical screenshots.
     g.declare("p1",words)
     q=g.s["inbox"][-1]
     g.ruling(q["id"],cmd)
@@ -117,3 +117,10 @@ g.act("p1",dict(verb="close",target="hall_foyer"))
 save(g,"shut")
 g.act("p1",dict(verb="open",target="hall_kitchen"))
 save(g,"corridor")
+
+# Current live projection for a group larger than the four local hot seats.
+from server.game import Game as Board
+board=Board(load_module(DEFAULT,"foyer"))
+for n in range(10):
+    board.add_player(role=n%4)
+save(board,"large_party")

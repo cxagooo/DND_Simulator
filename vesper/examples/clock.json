@@ -42,12 +42,7 @@
     "key": "wind",
     "command": {
       "label":"拨动风叶",
-      "cost":"interact",
-      "seconds":4,
-      "ops":[
-        {"op":"perceive","id":"clockwork","range":15,"hearing":true,"text":"摆锤轻轻磕了一下。"},
-        {"op":"memory","id":"clockwork","text":"有人拨了风叶。"}
-      ]
+      "suggestion":"拨动时摆锤可能轻轻磕一下。请主持结合环境和人物位置决定谁能察觉，再分别叙述。"
     }
   }
 ]

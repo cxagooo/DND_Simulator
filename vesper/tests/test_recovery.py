@@ -8,9 +8,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from server.bridge import Worker, cli_failure, dispatch, prompt
+from tools.replay.bridge import Worker, cli_failure, dispatch, prompt
 from server.primitives import Dice, RuleError
-from server.store import DEFAULT, Table, dumps
+from server.store import DEFAULT, dumps
+from tools.replay.table import Table
 from server.world import load_module
 
 
@@ -44,7 +45,7 @@ class Recovery(unittest.TestCase):
 
     def run_worker(self,answers):
         log=io.StringIO()
-        with redirect_stdout(log),patch("server.bridge.invoke",side_effect=answers) as provider:
+        with redirect_stdout(log),patch("tools.replay.bridge.invoke",side_effect=answers) as provider:
             Worker(self.t).process(self.t.state()["inbox"][-1])
         return [call.args[0] for call in provider.call_args_list],log.getvalue()
 
@@ -72,7 +73,7 @@ class Recovery(unittest.TestCase):
         self.assertFalse(self.t.retry(self.a,v["rev"])["handoff"])
         self.assertRaises(RuleError,self.t.retry,self.a,v["rev"])
         calls,_=self.run_worker([response("巷子里很安静。")])
-        self.assertEqual(calls[0]["request"],q)
+        self.assertEqual(calls[0]["request"],dict(q,resume=True))
         self.assertEqual([e["text"] for e in self.t.dialogue(self.a)][-2:],[q["text"],"巷子里很安静。"])
         self.assertEqual(len(self.t.state()["inbox"]),1)
         with self.t.db() as db:
@@ -197,7 +198,7 @@ class Recovery(unittest.TestCase):
                                ("fatal: connection failed","network"),("unrecognised error","cli")]:
             self.assertEqual(cli_failure(message),reason)
         self.submit()
-        with patch("server.bridge.subprocess.run",return_value=subprocess.CompletedProcess(
+        with patch("tools.replay.bridge.subprocess.run",return_value=subprocess.CompletedProcess(
                 [],1,stderr="ERROR: Authentication failed secret-sentinel")):
             log=io.StringIO()
             with redirect_stdout(log):

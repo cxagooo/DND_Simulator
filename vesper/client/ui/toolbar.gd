@@ -5,6 +5,8 @@ const R=preload("res://world/figures.gd")
 var host
 var bar
 var party
+var party_scroll
+var party_seat=""
 var turn
 var badges
 var header
@@ -68,15 +70,26 @@ func draw_header():
         T.label(header,"专注    ·    "+v.me.focus,title_width+39,92,184,28,14,T.BLUE)
 
 func draw_party():
-    T.clear(party)
     var v=host.state
+    var previous=party_scroll.scroll_vertical if is_instance_valid(party_scroll) and party_seat==v.me.id else 0
+    T.clear(party)
+    party_scroll=null
+    party_seat=v.me.id
+    var list=party
+    var y0=124
+    if v.party.size()>4:
+        party_scroll=T.scroll(party,10,124,251,325)
+        list=T.group(party_scroll)
+        list.custom_minimum_size=Vector2(231,v.party.size()*81)
+        party_scroll.set_deferred("scroll_vertical",previous)
+        y0=0
     for i in range(v.party.size()):
         var p=v.party[i]
         var me=p.id==v.me.id
-        var y=124+i*81
+        var y=y0+i*81
         var active=p.id==v.active
         var width=219 if me else 195
-        var card=T.panel(party,19,y,width,72,"112025f7" if me else "101a1eeb",T.GOLD if active else ("41635d" if me else T.EDGE),7,5)
+        var card=T.panel(list,19 if y0 else 9,y,width,72,"112025f7" if me else "101a1eeb",T.GOLD if active else ("41635d" if me else T.EDGE),7,5)
         var btn=T.button(card,"",0,0,width,72,host.party_click.bind(p.id),"bare",15,"人物卡" if me else ("选中队友" if p.near else "队友在"+p.location))
         Icon.portrait(card,p.face,5,6,60,me)
         T.label(card,p.name+("  ·  你" if me else ""),74,5,width-86,27,16,T.WHITE if me else T.LIGHT)
@@ -90,12 +103,12 @@ func draw_party():
         var text=p.role if p.near else p.location
         if p.dead:
             text="已阵亡"
-        elif not p.hp:
-            text="稳定" if p.stable else "昏迷"
+        elif p.stable:
+            text="稳定"
         T.label(card,text,74,44,width-128,25,13,T.MUTED)
         T.label(card,"%d / %d"%[p.hp,p.maximum],width-81,44,68,25,13,T.LIGHT,false,HORIZONTAL_ALIGNMENT_RIGHT)
     if host.tokens.size()>1:
-        T.button(party,"轮换席位   ·   F2",20,128+81*v.party.size(),179,33,host.switch_dialog,"ghost",14)
+        T.button(party,"轮换席位   ·   F2",20,128+81*mini(v.party.size(),4),179,33,host.switch_dialog,"ghost",14)
     elif v.party.size()==1:
         var b=T.button(party,"     同伴入桌",20,207,131,34,host.people_dialog,"ghost",14)
         Icon.add(b,"party",14,7,19,T.GOLD)
@@ -128,10 +141,10 @@ func draw_bar():
     var v=host.state
     var p=v.me
     icons={}
-    shortcuts=["attack"]+Array(p.spells)
+    shortcuts=["attack"]+Array(p.spells).filter(func(key): return key in T.ACTION)
     if "light" in p.get("cantrips",[]):
         shortcuts.append("light")
-    if p.prone and p.hp>0:
+    if p.prone:
         shortcuts.append("stand")
     shortcuts.append("more")
     var keys=shortcuts+["bag","rest","roll"]
@@ -180,7 +193,7 @@ func draw_bar():
         var color={"attack":"edc78a","flame":"ffcb79","spark":"ec8c63","bolt":"92cded","heal":"7bdebd","light":"ffe29d","shoot":"b2e19f","missile":"c2acf5","roll":T.DARK,"end":T.DARK}.get(k,T.GOLD)
         var b=T.button(panel,"",base,12,width-gap,78,host.action.bind(k),"gold" if gold else ("tab" if active else "flat"),14,tip)
         icons[k]=b
-        var label=p.abilities[k][0] if k=="shoot" else ("苏醒" if k=="rest" and p.stable else T.ACTION[k])
+        var label=p.abilities[k][0] if k=="shoot" else T.ACTION[k]
         Icon.add(b,T.ICONS.get(k,"star"),(b.size.x-30)*.5,13,30,color,1.37)
         T.label(b,idx,5,1,26,17,10,"736247" if gold else T.QUIET)
         T.centre(b,label,1,45,b.size.x-2,29,14 if label.length()>3 else 15,T.DARK if gold else pale)
@@ -196,9 +209,14 @@ func draw_bar():
 func resources(p,combat):
     var out=[]
     if combat:
-        out.append(["%d 尺"%int(p.turn.get("move",0)),"boot",T.LIGHT,82])
+        if p.turn.has("move"):
+            out.append(["%d 尺"%int(p.turn.move),"boot",T.LIGHT,82])
+        else:
+            out.append(["速度 %d 尺"%p.speed,"boot",T.LIGHT,124])
         for row in [["action","动作"],["bonus","附赠"],["react","反应"],["interact","交互"]]:
-            var ok=p.turn.get(row[0],false)
+            if not p.turn.has(row[0]):
+                continue
+            var ok=p.turn[row[0]]
             out.append([row[1],"",T.TEAL if ok else "6a7772",67])
     else:
         out.append(["速度  %d 尺"%p.speed,"boot",T.LIGHT,132])
@@ -215,7 +233,7 @@ func resources(p,combat):
 func draw_turn():
     T.clear(turn)
     var v=host.state
-    if not v.round and not v.ended:
+    if not v.round and not v.order and not v.ended:
         return
     var w=minf(right-809.,448.)
     var p=T.panel(turn,(right-w)*.5+49,18,w,77,"121d23fa","917146",7,7)
@@ -225,21 +243,22 @@ func draw_turn():
         T.centre(p,"本团记录已保存，可以在团志中复盘",0,39,w,29,14,T.MUTED)
         return
     var actor=""
-    if v.active:
-        actor=host.entity(v.active).get("name","")
-    var caption="等候先攻" if not v.order else ("你的回合" if me else actor+"的回合")
+    for entry in v.order:
+        if entry.active:
+            actor=entry.name
+    var caption="回合顺序" if not actor else ("你的回合" if me else actor+"的回合")
     T.centre(p,"第 %d 轮    ·    "%v.round+caption,8,1,w-16,35,18,T.TEAL if me else T.GOLD,true)
     var count=mini(5,v.order.size())
     var width=minf(136.,(w-26.)/maxi(1,count))
     if not count:
-        T.centre(p,"每位参战玩家各掷一次",0,36,w,33,14,T.MUTED)
+        T.centre(p,"等待主持更新",0,36,w,33,14,T.MUTED)
     var start=0
     for i in v.order.size():
         if v.order[i].active and i>=count:
             start=i-count+1
     for i in count:
         var a=v.order[start+i]
-        var name=str(int(a.value))+"  "+a.name
+        var name=a.name if a.value==null else str(int(a.value))+"  "+a.name
         T.button(p,name,(w-width*count)/2+i*width,37,width-3,32,host.choose_target.bind(a.id),"tab" if a.active else "bare",14,name)
 
 func draw_ticket():
@@ -260,7 +279,9 @@ func draw_ticket():
         prompt="等待同伴确认休息    ·    %d / %d 已同意"%[v.vote.yes.size(),v.vote.voters.size()]
         opts={"no":"撤回同意"}
     if not vote and d.kind=="check":
-        prompt+="  ·  %s%s  对 DC %d"%[d.expr," 优势" if d.mode==1 else (" 劣势" if d.mode==-1 else ""),d.dc]
+        prompt+="  ·  %s%s"%[d.expr," 优势" if d.mode==1 else (" 劣势" if d.mode==-1 else "")]
+        if d.has("dc"):
+            prompt+="  对 DC %d"%d.dc
     var width=minf(564.,right-479.)
     var bg=T.panel(ticket,(right-width)*.5+43,0,width,116,"132125fe",T.GOLD,7,11)
     var icon="dice" if "roll" in opts else "star"

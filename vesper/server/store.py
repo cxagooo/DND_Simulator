@@ -14,10 +14,11 @@ import sqlite3
 import sys
 import time
 from .records import publish, transcript
+from . import audience
 from .director import validate_world
 from .game import Game
 from .streaming import Speech
-from .primitives import RuleError, require, integer, ident, notation, parse_roll, string
+from .primitives import require, integer, ident, notation, parse_roll, string
 
 ROOT=Path(__file__).resolve().parent.parent
 DEFAULT=ROOT/"modules"/"death_house.json"
@@ -129,7 +130,6 @@ class Table:
     def invite(self):
         token=secrets.token_urlsafe(18)
         with self.db(True) as db:
-            require(db.execute("SELECT COUNT(*) FROM permissions WHERE seat IS NOT NULL").fetchone()[0]<4,"已经满员")
             db.execute("INSERT INTO permissions VALUES(?,NULL)",(digest(token),))
         return token
 
@@ -218,8 +218,7 @@ class Table:
                 qid,base,_,text,cursor=line
                 q=next((q for q in g.s["inbox"] if q["id"]==qid),None)
                 if (q and q["state"]=="open" and not q.get("handoff") and
-                        g.s.get("world_rev",rev)<=base<=rev and
-                        (pid==q["actor"] or pid in q.get("audience",[]))):
+                        g.s.get("world_rev",rev)<=base<=rev):
                     result.update(watch=cursor,stream=text)
             activity=self.activity
             if activity and activity[0]==pid:
@@ -253,7 +252,7 @@ class Table:
             return dict(receipt=result,view=g.view(pid))
 
     def roll_check(self,token,uid,rev,ticket):
-        """One transaction covers the ticket, roll, costs, facts and retry receipt."""
+        """Record faces and consume only the ticket. The DM decides what follows."""
         with self.db(True) as db:
             pid=self.authenticate(db,token)
             g=self._game(db)
@@ -261,9 +260,12 @@ class Table:
             result=self._known(db,pid,uid,action)
             if not result:
                 require(type(rev) is int and isinstance(ticket,str),"检定请求格式错误")
-                self._check_revision(g,rev,allow_speech=True)
+                # The ticket and its immutable expression are the relevant
+                # revision. Other seats can roll or move in the meantime.
+                prompt=g.s["pending"].get(pid,{})
+                require(prompt.get("issued_rev",0)<=rev<=g.s["rev"],"请刷新后确认本次检定")
                 g.roll_check(pid,ticket)
-                result=self._commit(db,g,pid,uid,action)
+                result=self._commit(db,g,pid,uid,action,queue_only=True)
             return dict(receipt=result,view=g.view(pid))
 
     def dialogue(self,token,after=0,limit=100):
@@ -274,88 +276,42 @@ class Table:
             rows=(json.loads(r[0]) for r in db.execute("SELECT data FROM journal WHERE n>? ORDER BY n",(after,)))
             return list(islice(transcript(rows,self._game(db).things,pid),limit))
 
-    def act(self,token,uid,cmd,rev=None):
-        """Local rules API for old host scripts. Never exposed by the player server."""
-        with self.db(True) as db:
-            pid=self.authenticate(db,token)
-            g=self._game(db)
-            result=self._known(db,pid,uid,cmd)
-            if not result:
-                if cmd.get("verb") not in ("chat","pin","roll","answer","cancel","vote"):
-                    require(rev is None or g.s["rev"]==rev,"桌面已发生变化，请核对后重试")
-                g.act(pid,cmd)
-                if self.narrate and cmd["verb"]=="consult":
-                    # The approval may come from a different process via MCP.
-                    g.s["inbox"][-1]["narrate"]=True
-                elif self.narrate and cmd["verb"] not in ("chat","pin","look","cancel"):
-                    g.narrate_result(g.player(pid))
-                result=self._commit(db,g,pid,uid,cmd)
-            return dict(receipt=result,view=g.view(pid))
-
     @staticmethod
     def _check_revision(g,rev,allow_speech):
         require(rev is None or rev==g.s["rev"] or
                 (allow_speech and g.s.get("world_rev",g.s["rev"])<=rev<g.s["rev"]),"桌面已变化，请重新读取")
 
-    def resolve(self,qid,cmd,rev=None,uid=None,*,allow_speech=False):
-        """Local DM tool. The client has no access to this interface."""
-        uid=uid or secrets.token_hex(10)
-        action=dict(resolve=qid,command=cmd)
+    def resolve(self,qid,cmd,rev=None,uid=None,*,allow_speech=False,step=None):
+        return self._step(qid,cmd,None,rev,uid,step,allow_speech)
+
+    def adjudicate(self,qid,ops,rev=None,uid=None,*,step=None,expand_ops=None):
+        return self._step(qid,None,ops,rev,uid,step,True,expand_ops)
+
+    def _step(self,qid,cmd,ops,rev,uid,step,allow_speech,expand_ops=None):
+        """Each named change is idempotent, not the whole DM turn."""
+        action=dict(resolve=qid,command=cmd) if cmd is not None else dict(adjudicate=qid,ops=ops)
+        if step is None:
+            step=uid or hashlib.sha256(json.dumps(action,sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:24]
+        step=string(step,100)
+        uid=uid or "step-"+digest(qid+" "+step)
+        # Registering a new costume may prepend a design once. Use the
+        # original DM input as the receipt and replay key on every attempt.
+        applied=expand_ops(self,ops) if expand_ops else ops
         with self.db(True) as db:
             prior=self._known(db,"gm",uid,action)
             if prior:
-                return prior
+                events=[json.loads(row[0]) for row in db.execute(
+                    "SELECT data FROM journal WHERE rev=? ORDER BY n",(prior["rev"],))]
+                return dict(prior,step=step,events=events)
             g=self._game(db)
             self._check_revision(g,rev,allow_speech)
-            if cmd.get("verb")=="sequence":
-                g=self._steps(g,qid,cmd["steps"])
-            else:
-                g.ruling(qid,cmd)
+            q=g.request(qid)
+            require(not any(v.get("key")==step for v in q.get("steps",[])),"步骤名已用，请读取原回执")
+            g.ruling(qid,cmd,ops=applied,step=step)
+            if applied is not ops:
+                q["steps"][-1]["ops"]=ops
             result=self._commit(db,g,"gm",uid,action)
-            return dict(result,events=g.events)
-
-    def _steps(self,g,qid,steps):
-        """Save the completed prefix, stopping before the next real player decision."""
-        from copy import deepcopy
-        from .commands import rule_command
-        require(isinstance(steps,list) and 1<=len(steps)<=12,"连续行动步数无效")
-        original=next((q for q in g.s["inbox"] if q["id"]==qid),None)
-        require(original and original["state"]=="open" and original["channel"]=="declare","行动已经处理")
-        pid=original["actor"]
-        facts=[]
-        audience=original["audience"][:]
-        executed=[]
-        for raw in steps:
-            trial=Game(deepcopy(g.s),self.dice)
-            q=next(q for q in trial.s["inbox"] if q["id"]==qid)
-            private=q.pop("dm_facts",[])
-            q["channel"]="declare"
-            q.pop("facts",None)
-            q["room"]=trial.player(pid)["room"]
-            try:
-                cmd=rule_command(trial,q,raw)
-                trial.ruling(qid,cmd)
-                validate_world(trial.s)
-            except (RuleError,KeyError,TypeError,IndexError,ValueError):
-                if not executed:
-                    raise
-                prior=next(r for r in g.s["inbox"] if r["id"]==qid)
-                prior["facts"].append("局面改变，后续一步无法执行，已停下。")
-                break
-            trial.events=g.events+trial.events
-            g=trial
-            executed.append(cmd)
-            facts+=q["facts"]
-            if private:
-                q["dm_facts"]=private+q.get("dm_facts",[])
-            audience=[i for i in audience if i in q["audience"]]
-            q.update(facts=facts[:],audience=audience or [pid],command={"verb":"sequence","steps":executed[:]})
-            p=g.player(pid)
-            if (g.s["pending"] or g.active_fight(p) or p["hp"]<=0 or g.s["ended"] or
-                    cmd["verb"] not in ("move","approach","equip","unequip","take","drop","shield") or
-                    any("dice" in ev for ev in g.events)):
-                break
-        return g
+            return dict(result,step=step,events=g.events)
 
     def dm_rolls(self,qid,ops,rev):
         """Durable evidence for the DM, without closing the ruling or changing the world."""
@@ -363,8 +319,7 @@ class Table:
             g=self._game(db)
             self._check_revision(g,rev,True)
             q=next((v for v in g.s["inbox"] if v["id"]==qid),None)
-            require(q and q["state"]=="open" and q["channel"]=="declare" and not q.get("handoff")
-                    and q["room"]==g.player(q["actor"])["room"],"行动已处理或已移交")
+            require(q and q["state"]=="open","请求已处理或不存在")
             saved=q.setdefault("dm_rolls",{})
             pending={}
             for o in ops:
@@ -376,7 +331,8 @@ class Table:
                 to=o.get("to","gm")
                 if to==q["actor"]:
                     to="self"
-                require(to in ("gm","self","scene"),"分步投骰的受众可选 gm、self 或 scene")
+                if to!="gm":
+                    require(audience.seats(g,to,q),"请指定收信人")
                 spec=dict(expr=expr,mode=mode,to=to)
                 prior=saved.get(key) or pending.get(key)
                 if prior:
@@ -386,24 +342,11 @@ class Table:
             for key,spec in pending.items():
                 d=g.dice.roll(spec["expr"],spec["mode"])
                 saved[key]=dict(spec,dice=d)
-                to={"gm":"gm","self":q["actor"],"scene":q["audience"]}[spec["to"]]
+                to="gm" if spec["to"]=="gm" else audience.seats(g,spec["to"],q)
                 g.log(spec["label"]+" · "+notation(d),to,"roll",dice=d,internal=True)
             if pending:
                 self._commit(db,g,"gm",secrets.token_hex(10),dict(dm_rolls=qid,keys=list(pending)),queue_only=True)
             return dict(rev=g.s["rev"],dm_rolls=saved,resolved=False,replayed=not pending)
-
-    def adjudicate(self,qid,ops,rev,uid):
-        """Commit a free ruling and its dice once, before narrating any results."""
-        action=dict(adjudicate=qid,ops=ops)
-        with self.db(True) as db:
-            prior=self._known(db,"gm",uid,action)
-            if prior:
-                return prior
-            g=self._game(db)
-            self._check_revision(g,rev,True)
-            g.ruling(qid,None,ops=ops)
-            result=self._commit(db,g,"gm",uid,action)
-            return dict(result,events=g.events)
 
     def handoff(self,qid,reason="manual",*,world_rev=None):
         with self.db(True) as db:
@@ -425,8 +368,9 @@ class Table:
             require(type(rev) is int and rev==g.s["rev"],"桌面已变化，请刷新后重试")
             q,stall=g.stalled(pid)
             require(q and stall["retry"],"当前没有可重试的主持请求")
-            if "facts" not in q:
-                q["retry_rev"]=q["handoff_rev"]
+            # Read the latest board on resume, without replaying an old command.
+            q["resume"]=True
+            q["retry_rev"]=g.s.get("world_rev",g.s["rev"])
             for k in ("handoff","handoff_reason","handoff_rev"):
                 q.pop(k,None)
             self._commit(db,g,pid,secrets.token_hex(10),dict(retry=q["id"]),queue_only=True)
@@ -435,10 +379,6 @@ class Table:
     @staticmethod
     def apply_reply(g,reply,ops):
         g.reply(reply["id"],reply.get("text",""),ops,reply.get("to"),reply.get("approve",False))
-        if reply.get("visuals"):
-            require(all(row.get("op") in ("visual","design") for row in reply["visuals"]),
-                    "已结算的行动只能补充装饰层")
-            g.apply_ops(reply["visuals"])
         if reply.get("pages"):
             require(all(row.get("op")=="page" for row in reply["pages"]),"只允许补写笔记")
             g.apply_ops(reply["pages"])

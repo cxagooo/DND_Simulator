@@ -1,6 +1,6 @@
 """Areas, hearing and concentration use a fresh game every time."""
 import unittest
-from server.game import Game
+from tools.replay.game import Game
 from server.primitives import Dice, RuleError
 from server.store import DEFAULT,dumps
 from server.world import load_module

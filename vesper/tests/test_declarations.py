@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from server.bridge import dispatch
+from tools.replay.bridge import dispatch
 from server.primitives import Dice, RuleError
 from server.store import Table, DEFAULT, ROOT, dumps
 from server.tools import host_call
@@ -58,11 +58,10 @@ class Declarations(unittest.TestCase):
         self.assertNotIn("intent",q)
         self.assertNotIn("command",q)
         self.assertEqual("p1",q["actor"])
-        def dm(data):
-            self.assertIn("先别出手",data["request"]["text"])
-            self.assertNotIn("虹膜",dumps(data))
-            return say("她退了一步，盯着你的手。",{"op":"speak"})
-        dispatch(self.t,qid,dm)
+        self.assertIn("先别出手",q["text"])
+        self.assertNotIn("先别出手",dumps(self.t.view(self.b)))
+        self.assertNotIn("虹膜",dumps(self.t.view(self.a)))
+        self.t.direct([dict(op="share",to="scene")],reply=dict(id=qid,to="scene",text="她退了一步，盯着你的手。"))
         self.assertFalse(self.draws)
         self.assertEqual(self.t.state()["things"],before["things"])
         for key in (self.a,self.b):
@@ -94,11 +93,11 @@ class Declarations(unittest.TestCase):
         table=Table(self.t.path,Dice(lambda _: self.fail("rerolled")))
         self.assertEqual(host_call(table,"inbox",{})[0]["channel"],"outcome")
         self.assertRaises(RuleError,dispatch,table,req,lambda _:use("roll",expr="1d20"))
-        self.assertRaises(RuleError,table.resolve,req,dict(verb="roll",expr="1d20"))
+        self.assertTrue(table.resolve(req,dict(verb="roll",expr="1d20+2",mode=0))["replayed"])
         dispatch(table,req,lambda _:say("骰面十一，加二一共十三。"))
         self.assertEqual(self.t.view(self.a)["waiting"],0)
         self.assertEqual(len(self.t.dialogue(self.a)),3)
-        self.assertEqual(self.t.dialogue(self.b)[-1]["text"],"骰面十一，加二一共十三。")
+        self.assertNotIn("骰面十一",dumps(self.t.dialogue(self.b)))
         self.assertEqual(len([e for e in table.history() if e["kind"]=="roll"]),1)
 
     def test_open_only_after_agent_and_only_dm_prose(self):
@@ -109,14 +108,14 @@ class Declarations(unittest.TestCase):
             if msg["channel"]=="declare":
                 self.assertEqual(msg["text"],"我打开木衣柜。")
                 return use("open",target="wardrobe",actor="p2",ops=[{"op":"remove","id":"mirror"}])
-            self.assertIn("里面是空的",dumps(msg["facts"]))
+            self.assertEqual(msg["facts"],[])
             self.assertNotIn("苹果汁",dumps(ctx))
             return say("柜门吱呀一声开了，里面空空荡荡。")
         dispatch(self.t,req,dm)
         self.assertTrue(self.t.state()["things"]["wardrobe"]["open"])
         self.assertFalse(self.t.state()["things"]["mirror"].get("removed"))
-        self.assertEqual([e["actor"] for e in self.t.history() if e["kind"]=="move"],["p1"])
-        self.assertEqual(len(self.t.dialogue(self.b)),3)
+        self.assertFalse([e for e in self.t.history() if e["kind"]=="move"])
+        self.assertEqual(len(self.t.dialogue(self.b)),1)
         _,book=self.files()
         self.assertNotIn("移动 10 尺",book)
         self.assertNotIn("里面是空的",book)
@@ -138,7 +137,8 @@ class Declarations(unittest.TestCase):
         def dm(data):
             if data["request"]["channel"]=="declare":
                 return use("answer",choice="roll",reported=[12])
-            self.assertIn("很轻的脚步",dumps(data["request"]["facts"]))
+            self.assertNotIn("很轻的脚步",dumps(data["request"]["facts"]))
+            self.assertEqual(data["request"]["check"]["dice"]["total"],13)
             return say("你分辨出一串很轻的脚步。")
         dispatch(self.t,r,dm)
         self.assertFalse(self.draws)
@@ -178,8 +178,8 @@ class Declarations(unittest.TestCase):
             req=data["request"]
             self.assertEqual(req["channel"],"outcome")
             self.assertEqual(req["check"],dict(label="体操检定",attempt=text,dc=14,
-                             dice=first["receipt"]["dice"],passed=False))
-            self.assertIn("摔坐在地",dumps(req["facts"]))
+                             dice=first["receipt"]["dice"],choice="roll",ticket=ticket,requested_by=qid))
+            self.assertNotIn("摔坐在地",dumps(req["facts"]))
             self.assertNotIn("站稳了",dumps(data))
             return say("你没站稳，一屁股坐在了地上。")
         self.assertRaises(RuleError,dispatch,table,request,lambda _:use("roll",expr="1d20"))
@@ -196,7 +196,7 @@ class Declarations(unittest.TestCase):
         v=self.t.view(self.a)
         self.assertNotIn("roll_now",v["ticket"])
         self.assertRaises(RuleError,self.t.roll_check,self.a,"bad-01",v["rev"],v["ticket"]["id"])
-        self.t.act(self.a,"cancel-01",dict(verb="cancel",ticket=v["ticket"]["id"]))
+        self.t.direct([dict(op="dismiss",to="p1",ticket=v["ticket"]["id"])])
         self.t.direct([dict(op="check",to="p1",label="翻找",expr="1d20",dc=10,
                             target="wardrobe",expect={"open":True})])
         v=self.t.view(self.a)
@@ -205,9 +205,11 @@ class Declarations(unittest.TestCase):
         self.assertRaises(RuleError,self.t.roll_check,self.b,"bad-02",*args)
         self.assertRaises(RuleError,self.t.roll_check,self.a,"bad-03",v["rev"]-1,args[1])
         self.assertRaises(RuleError,self.t.roll_check,self.a,"bad-04",v["rev"],"different")
-        self.assertRaises(RuleError,self.t.roll_check,self.a,"bad-05",*args)
         self.assertEqual(before,self.t.state())
         self.assertFalse(self.draws)
+        # A legacy 'expect' condition cannot prevent a valid roll.
+        self.t.roll_check(self.a,"valid-05",*args)
+        self.assertEqual(self.draws,[20])
 
     def test_change_of_hands_and_manual_reply(self):
         r=self.submit("把老祖宗交给琥珀。")
@@ -227,12 +229,9 @@ class Declarations(unittest.TestCase):
 
     def test_invalid_action_is_explained_by_dm_not_run(self):
         r=self.submit("我打开这面镜子。")
-        def dm(data):
-            if "error" in data["request"]:
-                return say("木框里没看到能打开的柜门。")
-            return use("open",target="mirror")
         before=self.t.state()["things"]
-        dispatch(self.t,r,dm)
+        # The DM decides a mirror cannot be opened and commits only speech.
+        self.t.direct(reply=dict(id=r,text="木框里没看到能打开的柜门。"))
         self.assertEqual(self.t.state()["things"],before)
         self.assertIn("木框里",self.t.dialogue(self.a)[-1]["text"])
         self.assertFalse(self.draws)
@@ -274,7 +273,7 @@ class Declarations(unittest.TestCase):
         # A genuinely stale world can never be approved as just another message.
         self.assertRaises(RuleError,self.t.resolve,second,dict(verb="close",target="wardrobe"),
                           rev=before,allow_speech=True)
-        self.assertEqual([r["name"] for r in self.t.dialogue(self.a) if r["speaker"]=="player"],["岚舟","琥珀"])
+        self.assertEqual([r["name"] for r in self.t.dialogue(self.a) if r["speaker"]=="player"],["岚舟"])
 
     def test_one_followup_even_with_old_module_check(self):
         q=self.submit("我趴下听听。")
@@ -284,7 +283,8 @@ class Declarations(unittest.TestCase):
         self.t.resolve(q,dict(verb="answer",ticket=self.t.view(self.a)["ticket"]["id"],choice="roll"))
         open_requests=host_call(self.t,"inbox",{})
         self.assertEqual([r["id"] for r in open_requests],[q])
-        self.assertIn("成功",dumps(open_requests[0]["facts"]))
+        self.assertNotIn("成功",dumps(open_requests[0]["facts"]))
+        self.assertEqual(open_requests[0]["check"]["dice"]["total"],12)
         self.t.direct(reply=dict(id=q,text="你听见了细微的脚步。"))
         self.assertEqual(self.draws,[20])
         self.assertFalse(self.t.view(self.a)["waiting"])

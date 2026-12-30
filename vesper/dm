@@ -58,23 +58,30 @@ def main():
     w.add_argument("--room")
     w.add_argument("--id")
     w.add_argument("--all",action="store_true")
+    ruler=sub.add_parser("measure")
+    ruler.add_argument("id")
+    ruler.add_argument("target",nargs="?")
+    ruler.add_argument("--room")
+    ruler.add_argument("--at",type=argument)
+    ruler.add_argument("--map-at",type=argument)
+    ruler.add_argument("--level")
+    ruler.add_argument("--range",type=int)
     seen=sub.add_parser("witnesses")
     seen.add_argument("id")
-    seen.add_argument("--range",type=int,default=30)
-    seen.add_argument("--hearing",action="store_true")
-    seen.add_argument("--blind",action="store_true")
+    seen.add_argument("--range",type=int)
     h=sub.add_parser("journal")
     h.add_argument("--player")
     h.add_argument("--after",type=int,default=0)
     h.add_argument("--limit",type=int,default=100)
-    for name in ("apply","simulate","play","preview","roll","reply","resolve"):
+    for name in ("apply","simulate","play","preview","roll","reply","resolve","adjudicate"):
         p=sub.add_parser(name)
         if name in ("apply","simulate"):
             p.add_argument("ops",type=argument)
             p.add_argument("--actor")
-        elif name=="resolve":
+        elif name in ("resolve","adjudicate"):
             p.add_argument("id")
-            p.add_argument("cmd",type=argument)
+            p.add_argument("cmd" if name=="resolve" else "ops",type=argument)
+            p.add_argument("--step")
         elif name=="reply":
             p.add_argument("id")
             p.add_argument("text")

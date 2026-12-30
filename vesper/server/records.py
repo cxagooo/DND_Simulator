@@ -1,6 +1,6 @@
 """The player transcript, character sheets and the DM's private notes.
 
-Rules still need a private audit trail for dice, animations and resuming a game.
+The DM keeps a separate audit trail for dice, animations and resuming a game.
 Only speech goes on the page. Both player views and exports use this projection.
 """
 import json
@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import tempfile
 from .world import fields
+from .layout import add, state_geometry
 
 
 def speech(event):
@@ -26,6 +27,8 @@ def speech(event):
 
 def transcript(events,things,pid=None):
     for event in events:
+        if event.get("forward_of") and not pid:
+            continue  # the host's complete journal already has the original
         if pid and pid not in event["to"]:
             continue
         role=speech(event)
@@ -40,16 +43,18 @@ def transcript(events,things,pid=None):
 
 def resources(world):
     players={}
+    levels,origins,_=state_geometry(world)
     for pid in world["players"]:
         p=world["things"][pid]
         card=fields(p,"name role level room at hp maximum base ac slots slot_max hd hd_left wrath wrath_max "
                       "arrows second equip worn armor weapon shield effects prone stable dead saves turn "
-                      "speed talents spells cantrips areas hit damage dc init con")
+                      "speed talents spells cantrips areas hit damage dc init con resources")
+        card.update(map_at=add(origins[p["room"]],p["at"]),map_level=levels[p["room"]])
         card["notes"]=world.get("pages",{}).get(pid,{})
         card["bag"]=[fields(e,"id name count empty tag use lit") for e in world["things"].values()
                      if e.get("owner")==pid and not e.get("removed")]
         players[pid]=card
-    return dict(rev=world["rev"],title=world["title"],clock=world["clock"],players=players)
+    return dict(rev=world["rev"],title=world["title"],clock=world["clock"],players=players,trackers=world["fights"])
 
 
 def write_atomic(path,content):

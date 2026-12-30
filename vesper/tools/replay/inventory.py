@@ -1,5 +1,5 @@
 """Ownership, equipped objects and consumable interactions."""
-from .primitives import RuleError, require, distance, notation
+from server.primitives import RuleError, require, distance, notation
 
 class Inventory:
     def consume(self,e):

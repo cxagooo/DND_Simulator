@@ -82,6 +82,6 @@ export function routes(v,id) {
   }
   const first=visible(v).find(e=>e.id===chosen.first);
   return '<p>只标记你走过的门。点击地点查看从当前位置出发的路线。</p><div class="itinerary"><svg width="'+width+'" height="'+height+'">'+parts.join('')+'</svg></div>'+
-    '<p class="gold">'+esc(path.map(p=>places[p].name).join('　→　')||'暂时无法到达')+'</p><footer>'+btn('map','平面图　M')+
+    '<p class="gold">'+esc(path.map(p=>places[p].name).join('　→　')||'没有已记录的连通路线。')+'</p><footer>'+btn('map','平面图　M')+
     (first?btn('select','选中第一处出口 · '+first.name,'teal',first.id):'')+'</footer>';
 }

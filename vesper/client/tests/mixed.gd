@@ -31,7 +31,8 @@ func run():
     assert(world.board==board and world.nodes.p1==scout)
     assert(world.command_tween.has("p1"))
     assert(ui.state.events.any(func(e):return e.kind=="motion" and e.actor=="p1" and e.map_path))
-    await create_timer(1.12).timeout
+    if not await wait_for(func():return not world.command_tween.p1.is_running(),"walk animation"):
+        return
     assert(scout.position.is_equal_approx(world.stage.sections.hall.house.at([4,5])))
     ui.choose_cell({"room":"hall","at":[3,5],"id":""})
     assert(ui.dock.editor.text=="琥珀走到红石大厅的第 4 列第 6 行。")

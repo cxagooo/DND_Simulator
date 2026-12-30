@@ -1,7 +1,7 @@
 """Small turn machine. DM decisions and reaction windows never recurse into rerolls."""
-from .primitives import RuleError, require, dist, distance, neighbors, notation, walk
+from server.primitives import RuleError, require, dist, distance, neighbors, notation, walk
 from .catalog import ABILITIES
-from . import layout
+from server import layout
 
 class Combat:
     def active_fight(self,e):

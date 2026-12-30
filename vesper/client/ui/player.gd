@@ -275,7 +275,7 @@ func selected_panel():
     if e.get("fire"):
         s+="    ·    起火"
     if e.get("obscured",false):
-        s+="    ·    云雾遮挡"
+        s+="    ·    雾区"
     if e.kind=="player":
         s+="    ·    %d / %d 生命"%[e.hp,e.maximum]
     T.label(bg,s,18,50,width-39,25,14,T.TEAL)
@@ -328,7 +328,7 @@ func select(id):
     rebuild_tags()
 
 func party_click(id):
-    if target_mode and target_mode!="cloud" and entity(id):
+    if target_mode and target_mode!="cloud":
         draft({"verb":target_mode,"target":id})
     elif id==state.me.id:
         dialogs.sheet()
@@ -370,11 +370,7 @@ func action(k,id="",arg=""):
         "bag": dialogs.bag()
         "more": dialogs.abilities()
         "sheet": dialogs.sheet()
-        "rest":
-            if state.me.stable:
-                draft({"verb":"wait"})
-            else:
-                dialogs.rest()
+        "rest": dialogs.rest()
         "give": dialogs.give(focus_id)
         "administer": dialogs.give(focus_id,true)
         "detail": dialogs.detail(entity(focus_id))
@@ -403,18 +399,14 @@ func receive_preview(query,result):
 func display_path(result):
     if not hover_at:
         return
-    var danger=result.get("danger",false)
-    var ok=result.get("ok",false)
-    table.preview(hover_at,result.get("path",[]),ok,danger,hover_room,result.get("map_path",[]))
+    table.preview(hover_at,result.get("path",[]),hover_room,result.get("map_path",[]))
     if result.has("error"):
         hint_at(result.error,T.RED)
     else:
-        var label="%d 尺"%int(result.cost)
-        if danger:
-            label+="  ·  借机风险"
-        if not ok:
-            label+="  ·  移动力不足"
-        hint_at(label,T.TEAL if ok and not danger else T.GOLD)
+        var label="直线 %s 尺"%str(result.get("straight_ft",result.cost))
+        if result.cost!=null:
+            label+="  ·  路线 %d 尺"%int(result.cost)
+        hint_at(label,T.TEAL)
 
 func hide_hint():
     hover_id=""
@@ -601,10 +593,8 @@ func update_hover(pos):
     hover_room=r.room
     hover_at=r.at
     hover_id=r.id
-    if (pinning or target_mode=="cloud") and hover_room!=state.room.id:
-        hint_at("请在当前房间内选点。",T.GOLD)
-    elif target_mode=="cloud" and hover_at:
-        table.preview_radius(hover_at,20.)
+    if target_mode=="cloud" and hover_at:
+        table.preview_radius(hover_at,20.,hover_room)
         hint_at("云雾术    ·    半径 20 尺",T.BLUE)
     elif hover_id and not pinning:
         var e=entity(hover_id)
@@ -613,8 +603,8 @@ func update_hover(pos):
         var count="  ·  %d 件"%r.stack.size() if r.stack.size()>1 else ""
         hint_at((e.room_name+" · " if e.has("room_name") else "")+e.name+"   ·   %d 尺"%e.feet+count,T.STRAW)
     elif hover_at and not dialogs.kind:
-        table.preview(hover_at,[],true,false,hover_room)
-        if not pinning and not target_mode and not state.ticket:
+        table.preview(hover_at,[],hover_room)
+        if not pinning and not target_mode:
             if str([hover_room,hover_at]) in preview_cache:
                 display_path(preview_cache[str([hover_room,hover_at])])
             else:
@@ -632,17 +622,14 @@ func click(pos):
 func choose_cell(r):
     if not r:
         return
-    if (pinning or target_mode=="cloud") and r.room!=state.room.id:
-        toast("请在当前房间内选点。")
-        return
     if target_mode=="cloud":
         var point=r.at if r.at else entity(r.id).get("at",[])
         if point:
-            draft({"verb":"cloud","at":point})
+            draft({"verb":"cloud","at":point,"room":r.room})
         return
     if pinning:
         if r.at:
-            draft({"verb":"pin","at":r.at})
+            draft({"verb":"pin","at":r.at,"room":r.room})
         return
     if r.id:
         var id=r.id

@@ -10,6 +10,9 @@ static func name_at(view,id):
             if item.has("at") and items.any(func(other):return other.id!=id and other.name==item.name):
                 name+="（第 %d 列第 %d 行）"%[item.at[0]+1,item.at[1]+1]
             return name
+    for member in view.get("party",[]):
+        if member.id==id:
+            return member.name
     return ""
 
 static func words(view,cmd):

@@ -59,6 +59,13 @@ func run():
                 "routes": ui.dialogs.routes()
                 "more": ui.dialogs.abilities()
                 "bag": ui.dialogs.bag("elder")
+                "give":
+                    assert(data.party.size()==10)
+                    assert(ui.rail.party_scroll.get_v_scroll_bar().max_value>325)
+                    ui.rail.party_scroll.scroll_vertical=800
+                    await process_frame
+                    assert(ui.rail.party_scroll.scroll_vertical>0)
+                    ui.dialogs.give(data.bag[0].id)
                 "rest": ui.dialogs.rest()
                 "join":
                     ui.state={}

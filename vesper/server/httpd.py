@@ -7,7 +7,6 @@ import traceback
 from .dictation import Dictation, MAX_BYTES
 from .primitives import RuleError, require
 from .store import dumps
-from .agent_calls import EFFORTS
 
 class Handler(BaseHTTPRequestHandler):
     server_version="Vesper/2"
@@ -104,12 +103,12 @@ class Handler(BaseHTTPRequestHandler):
                 out=table.recap(after=data.get("after",0),token=token)
             else:
                 raise RuleError("未知接口")
-            # The rule record drives animation, never a second text log.
+            # The event record drives animation, never a second text log.
             view=out.get("view",out)
             if "me" in view:
                 for event in view["events"]:
                     event.pop("text",None)
-            packet=dict(ok=True,data=out,bridge=self.server.bridge,protocol=2,dm_api=1)
+            packet=dict(ok=True,data=out,bridge=self.server.bridge,protocol=2,dm_api=2)
             if worker:
                 packet.update(agents=True,effort=worker.agents.levels["dm"])
             self.send_json(200,packet)

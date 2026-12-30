@@ -1,6 +1,6 @@
 """End-to-end routes use normal actions, with deterministic dice for assertions only."""
 import unittest
-from server.game import Game
+from tools.replay.game import Game
 from server.director import validate_world
 from server.store import DEFAULT, dumps
 from server.world import load_module

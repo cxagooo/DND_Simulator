@@ -4,11 +4,13 @@ import re
 import secrets
 import threading
 
-ANSWER=dict(type="object",properties=dict(audience=dict(type="string",enum=["self","scene"]),
+from .audience import SCOPE
+
+ANSWER=dict(type="object",properties=dict(audience=dict(type="string",pattern="^"+SCOPE+"$"),
                                           text=dict(type="string")),
             required=["audience","text"],additionalProperties=False)
 # Only a known, ordered envelope qualifies. Never search arbitrary JSON for a text field.
-DM=re.compile(r'^\s*\{\s*"audience"\s*:\s*"(self|scene)"\s*,\s*"text"\s*:\s*"')
+DM=re.compile(r'^\s*\{\s*"audience"\s*:\s*"('+SCOPE+r')"\s*,\s*"text"\s*:\s*"')
 NPC=re.compile(r'^\s*\{\s*"route"\s*:\s*"(reply)"\s*,\s*"text"\s*:\s*"')
 BODY=re.compile(r'(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*')
 
@@ -70,9 +72,9 @@ class Speech:
                 return
             scope,text=parsed
             if reach!=scope:
-                _,q=turn.read_current()
+                g,q=turn.read_current()
                 reach=scope
-                audience=turn.audience(q,scope)
+                audience=turn.audience(g,q,scope)
                 if role=="dm":
                     turn.table.activity=(turn.actor,"narrating")
             if previous!=text:

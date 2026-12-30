@@ -5,10 +5,9 @@ import secrets
 from pathlib import Path
 from . import layout
 
-from .primitives import (Dice, RuleError, clear_line, dist, distance, footprint, ident, in_room,
-                         integer, neighbors, notation, parse_roll, point, require, string, walk)
-from .catalog import ABILITIES, ROLES
-from .zones import covers
+from .primitives import (Dice, RuleError, clear_line, dist, distance, footprint, ident,
+                         integer, parse_roll, point, require, string)
+from .catalog import ABILITIES, ROLES, STRUCTURAL
 from .threshold import doorway
 
 def blank(module, start=None):
@@ -26,7 +25,11 @@ def blank(module, start=None):
     world=dict(rev=0,seq=0,clock=entry.get("time",0),title=module["title"],version=1,
                rooms=indexed(module["rooms"]),things=indexed(module["things"]),
                start=entry,start_id=start or module.get("default","main"),origin=module.get("id","custom"),players=[],events=[],fights={},pending={},
-               inbox=[],flags=deepcopy(entry.get("flags",{})),memory={},vote={},ended=False,meta=module.get("meta",{}))
+               inbox=[],flags={**module.get("flags",{}),**entry.get("flags",{})},
+               memory=module.get("memory",{}),vote={},ended=False,meta=module.get("meta",{}))
+    for k in ("zones","designs","pages"):
+        if k in module:
+            world[k]=module[k]
     for key,changes in entry.get("patch",{}).items():
         for attr,value in changes.items():
             if value is None:
@@ -73,9 +76,6 @@ class World:
     def party(self, room=None):
         return [self.things[i] for i in self.players if room is None or self.things[i]["room"]==room]
 
-    def foes(self,room):
-        return [e for e in self.here(room) if e["kind"]=="foe" and e["hp"]>0 and not e.get("hidden")]
-
     def bag(self,pid):
         return [e for e in self.things.values() if e.get("owner")==pid and not e.get("removed")]
 
@@ -86,9 +86,11 @@ class World:
             return e["owner"]==p["id"]
         if e.get("room")!=p["room"] or e.get("inside"):
             return False
-        if e.get("hidden") and e["id"] not in p["known"]:
+        if e["id"]==p["id"]:
+            return True
+        if e.get("parent") and not self.visible(p,self.things.get(e["parent"])):
             return False
-        return True
+        return p.get("display",{}).get(e["id"],not e.get("hidden") or e["id"] in p.get("known",[]))
 
     def get(self,p,tid,bag=False):
         thing=self.things.get(ident(tid))
@@ -105,26 +107,6 @@ class World:
             if e.get("block",e["kind"] in ("player","foe","npc","door")) and not e.get("dead"):
                 cells.update(footprint(e))
         return cells
-
-    def crowded(self,p):
-        return {tuple(q["at"]) for q in self.party(p["room"]) if q is not p and not q["dead"]}
-
-    def path_costs(self,p,path):
-        crowded=self.crowded(p)
-        stride=10 if p["prone"] else 5
-        return [stride+(5 if tuple(cell) in crowded else 0) for cell in path]
-
-    def path(self,p,at=None,near=None):
-        if near:
-            goals=[cell for f in footprint(near) for cell in neighbors(f)]
-            if not near.get("block",True):
-                goals+=footprint(near)
-            if distance(near,p["at"])<=5:
-                return []
-        else:
-            goals=[point(at)]
-        return walk(self.rooms[p["room"]],self.block(p["room"],p["id"],p,pass_allies=True),p["at"],goals,
-                    crowded=self.crowded(p),stride=10 if p["prone"] else 5)
 
     def clear(self,src,obj,through_mist=False,cells=None):
         opaque=set()
@@ -169,11 +151,8 @@ class World:
         return event
 
     def add_player(self,name="",role=0):
-        require(not self.s["ended"] and len(self.players)<4, "队伍已经结束或席位已满")
-        require(not self.s.get("vote"), "请等休息表决结束")
         entry=self.s["start"]
         room=entry["room"]
-        require(room not in self.s["fights"], "出生点正在战斗，暂时不能加入")
         idx=len(self.players)
         pid=f"p{idx+1}"
         require(pid not in self.things,"模组占用了玩家编号")
@@ -181,9 +160,16 @@ class World:
         name=string(name,12) if name else p["name"]
         taken={x["name"] for x in self.party()}
         if name in taken and name==p["name"]:
-            name=name+"·"+str(idx+1)
+            suffix=idx+1
+            while f"{p['name']}·{suffix}" in taken:
+                suffix+=1
+            name=f"{p['name']}·{suffix}"
         require(name not in taken,"角色名已被使用")
-        p.update(id=pid,kind="player",name=name,face=role,room=room,at=self.free_at(room,entry["at"]),
+        try:
+            at=self.free_at(room,entry["at"])
+        except RuleError:
+            at=point(entry["at"])
+        p.update(id=pid,kind="player",name=name,face=role,room=room,at=at,
                  maximum=p["hp"],base=p["hp"],level=1,slot_max=p["slots"],wrath_max=p["wrath"],
                  hd_left=1,second=1,arrows=20,known=[],observed={},tried={},visited=[room],crossings=[],equip="",
                  prone=False,stable=False,dead=False,saves=[0,0],effects={},last_rest=-86400,turn={})
@@ -210,7 +196,8 @@ class World:
                 p.update(worn=coat["id"])
                 p["effects"]["cloak"]=coat.get("hue","211e26")
             stats=entry.get("first_stats",{}).get(str(role),{})
-            require(set(stats)<={"slots","hp","wrath","hd_left","second","arrows","prone"},"开局角色状态错误")
+            require(isinstance(stats,dict) and not (STRUCTURAL|{"kind"}).intersection(stats),
+                    "开局卡片保留席位身份和地图引用")
             p.update(deepcopy(stats))
         self.log(f"{name} 加入冒险 · {p['role']}","team","party",actor=pid)
         self.log(entry.get("intro",self.rooms[room]["intro"]),pid,"dm")
@@ -254,106 +241,18 @@ class World:
             return 2 if ticket["mode"] else 1
         return 0
 
-    def advance(self,seconds):
-        require(0<=seconds<=86400,"时间跨度无效")
-        self.s["clock"]+=seconds
-        for z in list(self.s.get("zones",{}).values()):
-            if z["until"] and z["until"]<=self.s["clock"]:
-                self.clear_zone(z["id"])
-        for e in list(self.things.values()):
-            if e.get("burn") is None or not e.get("room"):
-                continue
-            age=self.s["clock"]-e["burn"]
-            stage=3 if age>=120 else 2 if age>=60 else 1
-            if stage>e.get("fire",1):
-                e["fire"]=stage
-                self.log(e["name"]+("烧成焦黑的残骸，火势正沿墙蔓延。" if stage==3 else "旁的墙板也冒出了火苗。"),e["room"],"world")
-            if stage==3:
-                e["ruined"]=True
-        for p in self.party():
-            if isinstance(p["effects"].get("light"),int) and p["effects"]["light"]<=self.s["clock"]:
-                p["effects"].pop("light")
-            if p.get("wake",10**12)<=self.s["clock"] and p["stable"] and not p["dead"]:
-                self.restore(p,1)
-
-    def witnesses(self,source,radius=30,sight=True,hearing=False):
-        """Find the people who could witness a local event, excluding the source."""
-        result=[]
-        room=source["room"]
-        for e in self.here(room):
-            if (e.get("kind") not in ("npc","foe","player") or not e.get("hp",1) or
-                e.get("hidden") or not e.get("at") or distance(source,e["at"])>radius or e is source):
-                continue
-            eyes=sight and (not source.get("hidden") or source["id"] in e.get("known",[])) and self.clear(e,source)
-            ears=hearing and not e.get("effects",{}).get("deaf")
-            if eyes or ears:
-                result.append(dict(id=e["id"],feet=distance(source,e["at"]),sight=bool(eyes),hearing=bool(ears)))
-        return result
-
     def remember(self,key,text):
         notes=self.s["memory"].setdefault(key,[])
         notes.append(string(text,2000))
         # The complete public dialogue also remains available in the journal.
         del notes[:-100]
 
-    def spend_time(self,p,seconds=6):
-        if p["room"] not in self.s["fights"]:
-            # No wall-clock billing for reading, latency, or simultaneous combats.
-            self.advance(seconds)
-
     def armament(self,p):
         return self.things.get(p.get("equip"),{}).get("weapon_spec",{})
 
-    def ammunition(self,p,spec):
-        return next((x for x in self.bag(p["id"]) if x.get("tag")==spec.get("ammo") and x.get("count",1)>0),None) if spec.get("ammo") else None
-
     def lit(self,p):
-        return bool(self.rooms[p["room"]].get("light","dim")=="bright" or p["effects"].get("light") or
-                    any(covers(z,p["at"]) for z in self.zones(p["room"],"light")) or
-                    any((e.get("lit") or e.get("fire") or e.get("effects",{}).get("light"))
-                        and self.visible(p,e) and distance(e,p["at"])<=15 and self.clear(p,e)
-                        for e in self.here(p["room"])))
-
-    def acts(self,p,e):
-        kind=e["kind"]
-        if e.get("owner"):
-            acts=["look","drop","give"]
-            if e.get("use"):
-                acts+=["use"]
-            if e.get("use") not in ("wear","armor"):
-                acts+=["unequip" if p["equip"]==e["id"] else "equip"]
-            return acts
-        acts=["approach","inspect"]
-        if 5<distance(e,p["at"])<=30:
-            acts.append("gaze")
-        if kind=="door":
-            acts=(["enter","close"] if e.get("open") else ["open"])+acts
-        if kind=="container":
-            acts=["close" if e.get("open") else "open"]+acts
-        if kind=="item" or e.get("portable"):
-            acts=["take"]+acts
-        if e.get("fire"):
-            acts=["douse"]+acts
-        elif e.get("fuel") and not e.get("ruined"):
-            acts.append("ignite")
-        if kind=="player" and not e["hp"] and not e["dead"]:
-            acts=["aid"]+acts
-        if e.get("use"):
-            acts.append("use")
-        if kind in ["npc","foe"] or "durability" in e or e.get("on",{}).get("attack"):
-            acts.append("attack")
-        return acts
-
-    def permitted(self,p,spec,source=None):
-        scopes={"either","scene"}
-        if source and source.get("owner")==p["id"]:
-            scopes={"either","carried"}
-            if source["id"]==p["equip"]:
-                scopes.add("held")
-        return (spec.get("scope","either") in scopes and
-                all(k in p["known"] for k in spec.get("know",[])) and
-                all(k in [e["id"] for e in self.bag(p["id"])] for k in spec.get("items",[])) and
-                all(self.s["flags"].get(k,False)==v for k,v in spec.get("when",{}).items()))
+        return bool(self.rooms[p["room"]].get("light")=="bright" or p.get("effects",{}).get("light") or
+                    self.marked(p,p["room"],p["at"],"light"))
 
     def remember_route(self,p,e):
         twin=self.things[e["pair"]]
@@ -367,13 +266,14 @@ class World:
     def explored(self,p):
         """Only the doors this seat crossed. Never guess links from proximity."""
         places={k:dict(id=k,name=self.rooms[k]["name"],floor=self.rooms[k].get("floor",""),
-                       team=[q["name"] for q in self.party(k)],links=[],path=[]) for k in p["visited"]}
+                       team=[q["name"] for q in self.party(k) if
+                       self.visible(dict(p,room=k),q) and p.get("display",{}).get(k,True)],links=[],path=[]) for k in p["visited"] if k==p["room"] or p.get("display",{}).get(k,True)}
         for key in p.get("crossings",[]):
             e=self.things.get(key,{})
             twin=self.things.get(e.get("pair"),{})
             if e.get("removed") or twin.get("removed") or twin.get("room") not in places or e.get("room") not in places:
                 continue
-            if twin["id"] not in p["crossings"] or e.get("hidden") and key not in p["known"]:
+            if twin["id"] not in p["crossings"] or not self.visible(dict(p,room=e["room"]),e):
                 continue
             places[e["room"]]["links"].append(dict(door=key,place=twin["room"],wall=e.get("wall",""),name=e["name"]))
         todo=[p["room"]]
@@ -407,7 +307,7 @@ class World:
             o.update(p["observed"][e["id"]])
         if e.get("room")==p["room"]:
             o["feet"]=distance(e,p["at"])
-            if self.hazy(p["room"],p["at"],e["at"]):
+            if self.marked(p,p["room"],e["at"],"fog"):
                 o["obscured"]=True
         if e.get("owner"):
             o["held"]=p["equip"]==e["id"]
@@ -417,55 +317,48 @@ class World:
                 o["aid_ally"]=True
             if p.get("worn")==e["id"] or p.get("armor")==e["id"]:
                 o["worn"]=True
-            if "detail" in e:
-                o["detail"]=e["detail"]
         if e["kind"]=="player":
             o.update(fields(e,"role hp maximum level face shield"))
-            if e["equip"]:
+            if e["equip"] and (p is e or p.get("display",{}).get(e["equip"],True)):
                 o["hand"]=fields(self.things[e["equip"]],"id name model skin hue parts")
         if e["kind"]=="foe":
-            o["wound"]="濒危" if e["hp"]*4<=e["maximum"] else ("受伤" if e["hp"]*2<=e["maximum"] else "")
+            o["wound"]=e.get("wound","")
         return o
 
     def pending_requests(self,pid):
-        """Keep historical, superseded transfers in the DM inbox only."""
-        own=[q for q in self.s["inbox"] if q["actor"]==pid]
-        revision=self.s.get("world_rev",self.s["rev"])
-        for q in own:
-            if q["state"]!="open":
-                continue
-            if (q is not own[-1] and q.get("handoff") and q.get("handoff_reason")=="ruling"
-                    and q["channel"]=="declare" and "facts" not in q
-                    and q.get("handoff_rev")!=revision):
-                continue
-            yield q
+        return (q for q in self.s["inbox"] if q["state"]=="open" and q["actor"]==pid)
 
     def stalled(self,pid):
-        """Queue order and the revision fence select the same request in view and retry."""
+        """A host reads current facts before resuming, even if another seat moved."""
         blocked=None,{}
         for q in self.pending_requests(pid):
-            if q.get("handoff"):
-                reason=q.get("handoff_reason","manual")
-                # Never replay a player action against a different world. A
-                # stored outcome can always be narrated with its original audience.
-                same=q.get("handoff_rev")==self.s.get("world_rev",self.s["rev"])
-                if reason not in ("manual","legacy") and "facts" not in q and (
-                        not same or q["channel"]!="declare" or self.player(pid)["room"]!=q["room"]):
-                    reason="stale"
-                can_retry=reason not in ("manual","legacy","stale")
-                status=dict(reason=reason,retry=can_retry,narration="facts" in q)
-                if can_retry:
-                    return q,status
-                if blocked[0] is None:
-                    blocked=q,status
+            if not q.get("handoff"):
+                continue
+            reason=q.get("handoff_reason","manual")
+            retry=reason not in ("manual","legacy")
+            info=dict(reason=reason,retry=retry,narration="facts" in q)
+            if retry:
+                return q,info
+            if blocked[0] is None:
+                blocked=q,info
         return blocked
+
+    def sheet_gear(self,p,private):
+        """Equipping a miniature never rewrites values recorded on the card."""
+        if self.armament(p).get("ranged"):
+            weapon=self.things[p["equip"]]
+            private["abilities"]["shoot"]=[weapon["name"],weapon["weapon_spec"].get("range",0),"","射击"]
+            private["spells"]=list(dict.fromkeys(p["spells"]+["shoot"]))
 
     def view(self,pid):
         p=self.player(pid)
         s=self.s
         area=p["room"]
-        f=s["fights"].get(area)
+        f=next((f for k,f in s["fights"].items() if
+                (pid in f["to"] if "to" in f else k==area or pid in f["order"])),None)
         room=fields(self.rooms[area],"id name floor theme size intro decor void light angle fog tint energy terrain")
+        levels,origins,_=layout.geometry(self)
+        room.update(origin=origins[area],map_level=levels[area])
         room.setdefault("floor","场景")
         room.setdefault("theme","manor")
         here=[self.public_entity(p,e) for e in self.here(area) if self.visible(p,e)]
@@ -473,6 +366,7 @@ class World:
         # secret contents would reveal information even with the cabinet shut.
         slots={}
         for obj in here:
+            obj["map_at"]=layout.add(origins[area],obj["at"])
             if obj.get("socket")=="shelf":
                 contents=slots.setdefault(obj["parent"],[])
                 obj["shelf_index"]=len(contents)
@@ -485,7 +379,10 @@ class World:
             for obj in here:
                 if obj["id"]==entry["door"]:
                     obj["leads"]=routes[entry["place"]]["name"]
-        ticket=fields(s["pending"].get(pid,{}),"id kind label choices expr dc mode")
+        prompt=s["pending"].get(pid,{})
+        ticket=fields(prompt,"id kind label choices expr mode")
+        if prompt.get("show_dc") and "dc" in prompt:
+            ticket["dc"]=prompt["dc"]
         if ticket.get("kind")=="check" and "roll" in ticket["choices"]:
             ticket["roll_now"]=True
         if self.report_count(ticket):
@@ -494,30 +391,29 @@ class World:
         if f:
             for key in f["order"]:
                 e=self.things[key]
-                if self.visible(p,e):
-                    order.append(dict(id=key,name=e["name"],active=key==f["active"],value=f["init"][key]))
+                if (("to" in f or self.visible(p,e)) and p.get("display",{}).get(key,True)
+                        and p.get("display",{}).get(e.get("room"),True)):
+                    order.append(dict(id=key,name=e["name"],active=key==f["active"],value=f.get("init",{}).get(key)))
         party=[]
         for other in self.party():
+            if other is not p and (not p.get("display",{}).get(other["id"],not other.get("hidden"))
+                    or p.get("display",{}).get(other["room"]) is False):
+                continue
             q=fields(other,"id name role face hp maximum dead level stable")
             q["near"]=other["room"]==area
             q["location"]=self.rooms[other["room"]]["name"] if other["room"] in p["visited"] else "远处"
             party.append(q)
-        private=fields(p,"id at name role face level hp maximum base ac shield speed init hit damage dc con weapon talents arrows cantrips spells slots slot_max wrath wrath_max hd hd_left second equip prone dead stable saves effects turn")
+        if len(party)>4:
+            party.sort(key=lambda q:q["id"]!=pid)
+        private=fields(p,"id at name role face level hp maximum base ac shield speed init hit damage dc con weapon talents arrows cantrips spells slots slot_max wrath wrath_max hd hd_left second equip prone dead stable saves effects turn resources")
+        private.update(map_at=layout.add(origins[area],p["at"]),map_level=levels[area])
         private["bright"]=self.lit(p)
         private["areas"]=p.get("areas",[])
         private["focus"]=(self.focused(p) or {}).get("name","")
-        private["obscured"]=self.hazy(area,p["at"],p["at"])
-        private["abilities"]={k:list(ABILITIES[k]) for k in ["attack"]+p["spells"]+["dodge","dash","disengage","stand","aid"]}
+        private["obscured"]=self.marked(p,area,p["at"],"fog")
+        private["abilities"]={k:list(ABILITIES.get(k,(k,0,"",""))) for k in ["attack"]+p["spells"]+["dodge","dash","disengage","stand","aid"]}
         private["notes"]=s.get("pages",{}).get(pid,{})
-        weapon=self.armament(p)
-        if weapon.get("ranged"):
-            private["arrows"]=sum(e.get("count",1) for e in self.bag(pid) if e.get("tag")==weapon["ammo"])
-            private["abilities"]["shoot"]=[self.things[p["equip"]]["name"],weapon["range"],"动作",f"射击 · {weapon['damage']}。每次射击消耗一支弩矢。"]
-            private["spells"]=list(dict.fromkeys(p["spells"]+["shoot"]))
-        elif weapon:
-            private.update(hit=weapon.get("hit",p["hit"]),damage=weapon["damage"],weapon=self.things[p["equip"]]["name"])
-        elif not p.get("shield") and not p["equip"] and p.get("versatile"):
-            private.update(damage=p["versatile"],weapon=p["weapon"]+" · 双手")
+        self.sheet_gear(p,private)
         bag=[self.public_entity(p,e) for e in self.bag(pid)]
         from .records import transcript
         dialogue=list(transcript(s["events"],self.things,pid))[-100:]
@@ -543,5 +439,5 @@ class World:
                     ticket=ticket,vote=s["vote"],ended=s["ended"],round=f["round"] if f else 0,
                     order=order,active=f["active"] if f and any(o["active"] for o in order) else "",
                     waiting=sum(1 for _ in self.pending_requests(pid)),
-                    places=[self.rooms[r]["name"] for r in p["visited"]],routes=routes,
-                    zones=[fields(z,"id room at kind radius until name color") for z in self.zones(area)])
+                    places=[self.rooms[r]["name"] for r in routes],routes=routes,
+                    zones=[fields(z,"id room at kind radius until name color") for z in self.shown_zones(p,area)])

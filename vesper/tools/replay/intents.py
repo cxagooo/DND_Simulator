@@ -5,7 +5,7 @@ small vocabulary and actual visible targets. Only Game.act can execute it.
 """
 from copy import deepcopy
 from .catalog import ABILITIES
-from .primitives import require, ident, point, in_room
+from server.primitives import require, ident, point, in_room
 
 BASE={
     "move":"走到","approach":"靠近","inspect":"细看","gaze":"原地观察","open":"打开","close":"关上",

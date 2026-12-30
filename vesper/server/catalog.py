@@ -31,54 +31,67 @@ ABILITIES={
     "stand":("起身",0,"半速","由倒地恢复站立"),
     "aid":("急救",5,"动作","医药检定 DC 10，尝试稳定倒地同伴"),
 }
+
+# These are optional DM shortcuts. No verb is an invitation to run a module script.
 VERBS={
-    "consult":"intent:{verb,...}, label?:string","move":"at:[x,z]", "approach":"target","look":"target","inspect":"target","gaze":"target (observe without approaching, 30 ft)",
-    "open":"target","close":"target","enter":"target","take":"target",
-    "drop":"target","give":"target, to:player","use":"target, to?:target",
-    "equip":"target","unequip":"","ignite":"target, confirm:true","douse":"target",
-    "roll":"expr, mode?:-1/0/1, private?:bool","answer":"ticket, choice, reported?:[d20,...] only when the ticket allows this",
-    "chat":"channel:dm/team/say, text, target?:id","pin":"at:[x,z]",
-    "end":"","rest":"kind:short/long","vote":"yes:bool, ticket","cancel":"ticket",
-    "light":"","shield":"","wait":"", "custom":"target, key","cloud":"at:[x,z], confirm:true","dismiss":""
+    "move":"at, room? or map_at, level?", "approach":"target (suggested path to a neighbouring cell)",
+    "open":"target (change leaf only)", "close":"target", "enter":"target, at? (paired threshold)",
+    "take":"target", "drop":"target, at?", "give":"target, to", "equip":"target", "unequip":"",
+    "roll":"expr, mode?, to? (default actor)", "answer":"ticket?, choice, reported?:[d20,...]",
+    "cancel":"ticket?", "pin":"at", "stand":"", "end":"clear active marker only",
+    "attack":"target, expr?, mode? (attack roll only)", "shoot":"target, expr?, mode? (attack roll only)",
+    "flame":"target, expr?, mode? (Dex save roll only)", "inspect":"target (read DM notes, no reveal)",
+    "look":"target", "gaze":"target", "custom":"target, key (return authored suggestion only)",
+    "use":"target (toggle owned fitted armor)", "shield":"toggle shield marker", "light":"toggle light marker",
+    "ignite":"target (set flame marker)", "douse":"target (remove flame marker)",
 }
-for k,v in ABILITIES.items():
-    VERBS[k]="target, confirm:true" if v[1] else ""
+# These fields participate in references or private projections. They have
+# dedicated operations so swapping two pawns can never swap the actual seats.
+STRUCTURAL={"id","room","at","inside","owner","removed","parent","socket","pair","display",
+            "visited","crossings","known","observed","tried"}
+
+
+ANIMATIONS=("attack","slash","miss","shoot","flame","bolt","spark","missile","water","heal")
 OPS={
-    "design":"key, tracks:[{parts, period?:seconds, phase?:0..1, poses?:[{at?,rotate?,scale?}]}] register a reusable visual",
-    "visual":"id:entity, key:layer, design:key or null to remove",
-    "fit":"id:item/prop, to:player, ac:base without shield, seconds:time cost, design?:costume key. Convert nearby object into wearable armor and don it",
-    "toggle_armor":"id:item, to:player, seconds:time cost. Put on or remove owned armor",
-    "page":"id:gm|player, key:section title, text (empty deletes this section). Private DM notes or player sheet",
-    "journal":"text, to:player|room. Append a DM correction or narrative to the named audience",
-    "dice_policy":"physical:bool (allow players to report faces on their own d20 tickets)",
-    "extinguish":"id, residual:0/1 (stop or reduce an active fire at current game time)",
-    "zone":"id,room,at,kind:fog/light/mark,radius:feet,duration?:seconds,name?,color?,focus?:player",
-    "unzone":"id",
-    "spawn":"entity:{id,name,model,room,at,...}", "remove":"id", "edit":"id, set:{...}",
-    "room":"area:{id,name,size,theme,floor?,map_level?,origin?:[x,z],...}", "set_room":"id, set:{...}",
-    "link":"id,other (two existing doors)", "relocate":"id, room, at",
-    "give":"id, to:player","attach":"id, to:entity, socket", "detach":"id, room, at",
-    "stat":"id, set:{hp,...}", "reveal":"id, to:player", "memory":"id, text",
-    "note":"text, to:player|team|room-id|gm", "check":"to:player, label, expr, dc, mode?, success?, failure?, pass_ops?, fail_ops?",
-    "roll":"expr, to:player|team|room-id|gm, mode?, label?", "clock":"seconds",
-    "fight":"room","peace":"room","effect":"id, key, value", "offer":"to:player, label, ops, cost?:action/bonus/interact/free",
-    "flag":"key, value","patch_scene":"room, decor:[...]", "route":"id, at",
-    "play":"actor, command:{verb,...}",
-    "suggest":"to:player, command:{verb,...} (only the player can approve this action)",
+    "edit":"id, set:{...} any piece incl. PC. Structural fields use relocate/give/store/attach/link/remove",
+    "stat":"id, set:{hp,slots,dead,prone,turn,...} same as edit. No inferred changes",
+    "resource":"id, key (free text), value:number|string|null OR delta:number. Custom counters on card",
+    "effect":"id, key, value (null removes). Conditions are labels",
+    "clock":"seconds (signed delta) OR set (seconds). No timers fired",
+    "flag":"key, value", "ended":"value:bool (display only)",
+    "relocate":"id, room?, at:[x,z] OR level?, map_at:[x,z]. No path check, stacking allowed",
+    "route":"id, at?, room?, map_at?, path?:local cells OR map_path?:global cells for animation, animate?:also show to seats displaying entire line",
+    "give":"id, to:player|npc|foe", "store":"id, to:container or other piece",
+    "grant":"to:owner, entity:{id,name,model,...}", "attach":"id, to:piece, socket", "detach":"id, room, at",
+    "spawn":"entity:{id,name,model?,room,at,...}", "remove":"id", "restore":"id, room?, at?",
+    "room":"area:{id,name,size,theme?,floor?,map_level?,origin?:[x,z],...}", "set_room":"id, set:{...}",
+    "link":"id, other (two doors)", "unlink":"id", "patch_scene":"room, decor:[...]",
+    "weather":"room, fog?, light?, tint?, energy?", "extinguish":"id, residual?:0/1",
+    "fx":"actor, target, fx:"+"|".join(ANIMATIONS)+", to?:seats (visual only, requires displayed pieces)",
+    "zone":"id,room,at,kind:fog/light/mark,radius:feet,duration?:seconds,name?,color?,focus?:player,to?:seats|gm",
+    "unzone":"id", "design":"key, tracks:[{parts, period?, phase?, poses?:[{at?,rotate?,scale?}]}]",
+    "visual":"id, key:layer, design:key or null", "fit":"id, to:player, ac, seconds?, design? (explicit armor change)",
+    "toggle_armor":"id, to:player, seconds?", "bind":"id, key, command:{label,...} (draft only)", "unbind":"id, key",
+    "track":"order?:[id,...], active?:id|null, round?:int, init?:{id:value}, to?:seats. Empty order clears",
+    "fight":"alias of track, optionally room; no initiative rolls or enemy actions", "peace":"clear tracker, room?",
+    "spend":"id, cost (turn field), amount? (movement)", "damage":"id, amount OR roll_key OR expr, by?, to? (net amount, no follow-up)",
+    "heal":"id, amount OR roll_key OR expr, to? (no inferred conditions)",
+    "roll":"expr, mode?, label?, to? (gm by default), key? stable per request",
+    "hit":"expr, ac, mode?, label?, to? (comparison only)",
+    "check":"to:player, label, expr, mode?, dc?:private reference. Confirm records dice only",
+    "offer":"to:player, label (prompt only)", "dismiss":"to:player, ticket? (clear prompt)", "clear_vote":"clear a legacy group rest prompt", "dice_policy":"physical:bool",
+    "journal":"text, to:seat|[seats]|self|scene|team|room|gm (DM speech)",
+    "share":"to:seats (deliver exact original player declaration on this request only)",
+    "page":"id:gm|player, key:section title, text (empty deletes section)",
+    "memory":"id, text (NPC notes only on explicit request)", "reveal":"id, to:player",
+    "display":"id:room|piece|zone, to:seats, visible:true|false|null (inherit). Room controls floor projection",
+    "annotate":"id, text, label?, to:player, variant?, focus?, close_parts? (personal detail)", "recall":"id, to:player",
     "ping":"room, at, text?, to?", "camera":"to:player, at?, zoom?, yaw?, pitch?, grid?",
-    "spend":"id:player, cost:action|bonus|interact|react|free (in combat)",
-    "damage":"id:foe|player|prop, expr OR amount OR roll_key (DM roll from this declaration), type? before resistance", "grant":"to:player, entity:item",
-    "recall":"id, to:player", "tactic":"id:foe, strategy:threat/finish/hold, focus?:player",
-    "perceive":"id:object, text, range?, sight?, hearing?, remember?:bool", "status":"id:player, set:{...}",
-    "weather":"room, fog?, light?, tint?, energy?", "annotate":"id, label, text, to:player",
-    "bind":"id, key, command:{label,ops,scope?:scene/carried/held/either,...}", "unbind":"id, key"
+    "status":"alias of edit", "note":"text, to? (default gm)", "play":"actor, command:{verb,...} (local DM shortcut)"
 }
-# Legacy commands are only for reconstructing older host-side game events.
-RULES={k:v for k,v in VERBS.items() if k not in ("consult","chat")}
 
 def catalog():
     from .scenery import PARTS
-    from .intents import ACTIONS
-    return dict(protocol=1,parts=PARTS,models=MODELS,verbs={**RULES,"move":RULES["move"]+", room?:id from floorplan.rooms"},abilities=ABILITIES,operations=OPS,suggest=ACTIONS,
-                geometry="5 ft grid, [x,z] from NW; +x east, +z south. at is room-local, top-left cell. Add floorplan.rooms[].origin for map space. Use only visible open links.",
+    return dict(protocol=2,parts=PARTS,models=MODELS,verbs=VERBS,abilities=ABILITIES,operations=OPS,
+                geometry="5 ft grid [x,z] NW → east,south. at is local, map_at=origin+at. measure returns geometry only.",
                 roles=[r["role"] for r in ROLES])

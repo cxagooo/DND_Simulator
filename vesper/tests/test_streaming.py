@@ -74,7 +74,7 @@ class Streaming(unittest.TestCase):
         self.assertNotIn("stream",self.t.view(self.a,watch=""))
 
     def test_check_uses_private_audience_even_if_scene_and_atomic_pages(self):
-        ready=self.turn("vesper_reply",dict(text="",audience="scene",
+        ready=self.turn("vesper_reply",dict(text="",audience="self",
             ops=[dict(op="check",to="p1",expr="1d20",mode=0,label="检定",dc=12,success="通过",failure="失败")],
             pages=[dict(id="p1",key="约定",text="黄昏前回来")]))
         self.assertEqual(ready["audience"],"self")

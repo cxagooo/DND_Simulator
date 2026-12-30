@@ -110,7 +110,7 @@ class TableTest(unittest.TestCase):
         self.assertNotIn("银冠",dumps(self.t.state()["events"]))
         def opening(call):
             found=call("vesper_read",dict(source="journal",query="银冠",player="p1"))
-            self.assertEqual(found[0]["heard_by"],["p1"])
+            self.assertEqual(found[0]["delivered_to"],["p1"])
             self.assertFalse(call("vesper_read",dict(source="journal",query="银冠",player="p2")))
             self.assertTrue("raven" in call("vesper_read",dict(source="module"))["text"])
             call("vesper_reply",dict(text="你记得这件事。",
@@ -179,7 +179,7 @@ class TableTest(unittest.TestCase):
         self.assertEqual(self.speak("钥匙在哪？",check)["state"],"answered")
         self.assertEqual(self.t.view(self.p1)["me"]["notes"]["旧承诺"],full)
 
-    def test_actual_check_and_retry_only_narrates(self):
+    def test_actual_check_and_retry_awaits_dm_consequences(self):
         def ask(call):
             call("vesper_reply",dict(text="先来一次灵巧检定。",ops=[
                  dict(op="check",to="p1",label="修理",expr="1d20+3",dc=12,
@@ -194,9 +194,9 @@ class TableTest(unittest.TestCase):
         self.assertEqual(len(self.rolls),1)
         self.t.retry(self.p1,self.t.state()["rev"])
         def narrate(call):
-            with self.assertRaises(RuleError):
-                call("vesper_resolve",dict(cmd=dict(verb="roll",expr="1d20")))
-            call("vesper_reply",dict(text="扣子合上了。",pages=[dict(id="gm",key="修补",text="已完成")]))
+            self.assertNotIn("passed",q["check"])
+            self.assertEqual(self.t.view(self.p1)["me"]["slots"],2)
+            call("vesper_reply",dict(text="扣子合上了。",ops=[dict(op="stat",id="p1",set=dict(slots=1))],pages=[dict(id="gm",key="修补",text="已完成")]))
         self.fixture.turns.append(narrate)
         self.assertEqual(self.process()["state"],"answered")
         self.assertEqual(len(self.rolls),1)
@@ -223,7 +223,7 @@ class TableTest(unittest.TestCase):
             call("vesper_resolve",dict(cmd=dict(verb="roll",expr="1d20")))
             result=call("vesper_engine",dict(target="raven",key="cold_glint",brief="在甲片上闪过一缕蓝光"))
             with self.assertRaises(RuleError):
-                call("vesper_reply",dict(text="重复裁定",ops=[result["apply"],dict(op="stat",id="p1",set=dict(slots=0))]))
+                call("vesper_reply",dict(text="重复裁定",ops=[result["apply"],dict(op="roll",expr="1d20")]))
             self.assertNotIn("cold_glint",self.t.state().get("designs",{}))
             call("vesper_reply",dict(text="一缕蓝光闪过甲片。",ops=[result["apply"]]))
         before=self.t.view(self.p1)["me"]["slots"]
@@ -251,7 +251,7 @@ class TableTest(unittest.TestCase):
             self.assertFalse(first["reused"])
             self.assertTrue(call("vesper_engine",prep)["reused"])
             self.assertFalse(self.t.state().get("designs"))
-            ops=[dict(op="fit",id="raven",to="p1",design=first["key"],ac=18,seconds=600)]
+            ops=[dict(op="fit",id="raven",to="p1",design=first["key"],ac=20,seconds=600)]
             self.assertTrue(call("vesper_simulate",dict(ops=ops))["preview"])
             self.assertEqual(self.t.view(self.p1)["me"]["ac"],18)
             self.assertEqual(call("vesper_adjudicate",dict(ops=ops))["card"]["ac"],20)
@@ -269,12 +269,14 @@ class TableTest(unittest.TestCase):
         self.assertEqual(self.t.state()["things"]["raven"]["owner"],"p1")
         self.assertEqual(self.t.state()["clock"],600)
         self.assertTrue(next(e for e in self.t.view(self.p2)["here"] if e["id"]=="p1")["visuals"])
-        self.t.act(self.p1,"unwear",dict(verb="use",target="raven"))
+        self.t.direct([dict(op="play",actor="p1",command=dict(verb="use",target="raven"))])
         self.assertEqual(self.t.view(self.p1)["me"]["ac"],18)
         self.assertNotIn("visuals",next(e for e in self.t.view(self.p2)["here"] if e["id"]=="p1"))
-        self.t.act(self.p1,"wear-again",dict(verb="use",target="raven"))
-        self.t.act(self.p1,"drop-again",dict(verb="drop",target="raven"))
-        self.assertEqual(self.t.view(self.p1)["me"]["ac"],18)
+        self.t.direct([dict(op="play",actor="p1",command=dict(verb="use",target="raven"))])
+        self.t.direct([dict(op="play",actor="p1",command=dict(verb="drop",target="raven"))])
+        # Moving an object clears its attachment. Only an explicit equipment
+        # or stat operation changes the DM's recorded AC.
+        self.assertEqual(self.t.view(self.p1)["me"]["ac"],20)
         self.assertNotIn("armor",self.t.state()["things"]["p1"])
         self.assertTrue(self.t.state()["things"]["raven"]["room"])
 
@@ -285,9 +287,11 @@ class TableTest(unittest.TestCase):
             self.assertEqual(self.t.state()["rev"],before)
             result=call("vesper_resolve",dict(steps=[dict(verb="approach",target="raven"),
                        dict(verb="roll",expr="1d20"),dict(verb="roll",expr="1d20")]))
-            self.assertEqual(len(self.rolls),1)
+            self.assertEqual(len(self.rolls),2)
             self.assertTrue(result["facts"])
-            self.assertRaises(RuleError,call,"vesper_adjudicate",dict(ops=[dict(op="roll",expr="1d20")]))
+            extra=call("vesper_adjudicate",dict(ops=[dict(op="roll",expr="1d20")],step="third"))
+            self.assertTrue(extra["resolved"])
+            self.assertEqual(len(self.rolls),3)
             call("vesper_reply",dict(text="骰子停了。"))
         self.assertEqual(self.speak("走到板甲旁边，投骰。",act)["state"],"answered")
 
@@ -330,12 +334,13 @@ class TableTest(unittest.TestCase):
     def test_delayed_ops_respect_host_boundaries_and_dice(self):
         nested=[dict(op="once",key="only",ops=[dict(op="roll",expr="1d20")])]
         self.assertRaises(RuleError,safe_ops,nested,reply=True)
-        self.assertEqual(safe_ops(nested),nested)
+        self.assertRaises(RuleError,safe_ops,nested)
         deferred=[dict(op="check",to="p1",pass_ops=nested)]
         self.assertEqual(safe_ops(deferred,reply=True),deferred)
-        for name in ("journal","note","dice_policy","play","action"):
-            blocked=dict(op="bind",command=dict(ops=[dict(op=name)]))
-            self.assertRaises(RuleError,safe_ops,[blocked])
+        for name in ("dice_policy","play","action"):
+            self.assertRaises(RuleError,safe_ops,[dict(op=name)])
+        for name in ("journal","note"):
+            self.assertTrue(safe_ops([dict(op=name,to="p1",text="一声钟响。")]))
         self.assertRaises(RuleError,safe_ops,[dict(op="design",key="fake",pending=True,tracks=[])])
         current=self.t.state()["rev"]
         self.assertIsNone(self.t.changes_since(current))
@@ -378,7 +383,8 @@ class TableTest(unittest.TestCase):
         self.assertNotIn("force_inside",dumps(data["seat_view"]))
         self.assertNotIn("force_inside",dumps(table.view(seat)))
         g.s["flags"]["depart"]=True
-        self.assertNotIn("force_inside",dumps(packet()["dm_commands"]))
+        self.assertIn("force_inside",dumps(packet()["dm_commands"]))
+        self.assertTrue(packet()["board"]["flags"]["depart"])
 
     def test_queued_armor_is_transferred_before_worker_returns(self):
         def plan(call):
@@ -399,9 +405,9 @@ class TableTest(unittest.TestCase):
             self.assertTrue(entered.wait(3))
             self.assertTrue(self.t.view(self.p1)["rendering"])
             self.assertEqual(self.speak("现在几点了？",finish("时近正午。"),worker=restarted)["state"],"answered")
-            self.t.act(self.p1,"change01",dict(verb="use",target="raven"))
-            self.t.act(self.p1,"change02",dict(verb="give",target="raven",to="p2"))
-            self.t.act(self.p2,"change03",dict(verb="use",target="raven"))
+            self.t.direct([dict(op="play",actor="p1",command=dict(verb="use",target="raven"))])
+            self.t.direct([dict(op="play",actor="p1",command=dict(verb="give",target="raven",to="p2"))])
+            self.t.direct([dict(op="play",actor="p2",command=dict(verb="use",target="raven"))])
             self.assertEqual(self.t.view(self.p2)["me"]["ac"],18)
             version=self.t.state()["world_rev"]
             before=self.t.state()["clock"]
@@ -454,9 +460,8 @@ class TableTest(unittest.TestCase):
     def test_host_can_resolve_across_the_door_on_original_retry(self):
         self.doorway()
         cmd=dict(verb="flame",target="shade")
-        # No caller-supplied flag can grant the host's authority.
-        with self.assertRaises(RuleError):
-            self.t.act(self.p1,"no-spoof",dict(cmd,adjudicated=True,confirm=True))
+        # There is no seat-side action channel. Only a DM may request a calculator.
+        self.assertFalse(hasattr(self.t,"act"))
         text="岚舟对西侧卧室的苍白的女子施放圣火术。"
         self.t.declare(self.p1,"old-flame",text)
         original=self.t.state()["inbox"][-1]["id"]
@@ -470,7 +475,11 @@ class TableTest(unittest.TestCase):
             self.assertTrue(any(l["cells"]==[[8,11],[7,11]] for l in view["open_links"]))
             result=call("vesper_resolve",dict(cmd=cmd))
             self.assertTrue(result["resolved"])
-            self.assertIn("7 点伤害",dumps(result["facts"]))
+            self.assertEqual(result["dm_events"][0]["dice"]["total"],9)
+            self.assertEqual(self.t.state()["things"]["shade"]["hp"],22)
+            call("vesper_adjudicate",dict(ops=[dict(op="roll",key="flame",expr="1d8")]))
+            hit=call("vesper_adjudicate",dict(ops=[dict(op="damage",id="shade",roll_key="flame")]))
+            self.assertEqual(hit["dm_events"][0]["amount"],7)
             raise AgentError("network")
         self.fixture.turns.append(cast)
         q=self.process()
@@ -491,7 +500,8 @@ class TableTest(unittest.TestCase):
         self.doorway(face=19)
         def cast(call):
             result=call("vesper_resolve",dict(steps=[dict(verb="flame",target="shade")]))
-            self.assertIn("避开",dumps(result["facts"]))
+            self.assertEqual(result["dm_events"][0]["dice"]["total"],21)
+            self.assertNotIn("避开",dumps(result["facts"]))
             call("vesper_reply",dict(text="她闪开了。"))
         self.assertEqual(self.speak("圣火术",cast)["state"],"answered")
         self.assertEqual(self.rolls,[20])
@@ -503,7 +513,8 @@ class TableTest(unittest.TestCase):
             view=json.loads(self.fixture.prompts[-1].splitlines()[-1])["seat_view"]
             self.assertNotIn("shade",[v["id"] for v in view["nearby"]])
             before=self.t.state()
-            result=call("vesper_resolve",dict(cmd=dict(verb="flame",target="shade")))
+            self.assertEqual(call("vesper_measure",dict(id="p1",target="shade"))["grid_ft"],25)
+            result=call("vesper_resolve",dict(cmd=dict(verb="flame",target="missing")))
             self.assertFalse(result["committed"] or result["resolved"])
             self.assertEqual(before,self.t.state())
             call("vesper_reply",dict(text="门板挡住了你的视线。"))
@@ -541,7 +552,7 @@ class TableTest(unittest.TestCase):
             self.assertEqual(self.t.view(self.p1)["me"]["hp"],10)
             result=judge(impact,dict(op="stat",id="p1",set=dict(slots=1)))
             self.assertTrue(result["resolved"])
-            self.assertRaises(RuleError,judge,save)
+            self.assertTrue(judge(save)["replayed"])
             call("vesper_reply",dict(text="铁架歪倒，擦过你的肩膀。"))
         self.fixture.turns.append(finish_ruling)
         self.assertEqual(self.process(self.new())["state"],"answered")
@@ -612,7 +623,7 @@ class TableTest(unittest.TestCase):
         self.t.create(load_module(DEFAULT,"gallery"))
         self.p1=self.t.invite()
         self.t.join(self.p1)
-        self.t.act(self.p1,"adjacent",dict(verb="approach",target="suit2"))
+        self.t.direct([dict(op="play",actor="p1",command=dict(verb="approach",target="suit2"))])
         self.t.declare(self.p1,"old-declare","那我穿我身上试试")
         q=self.t.state()["inbox"][-1]
         self.t.handoff(q["id"],"ruling")

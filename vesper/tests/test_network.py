@@ -11,7 +11,7 @@ from unittest.mock import patch
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from server.httpd import Host
-from server.bridge import Worker, invoke
+from tools.replay.bridge import Worker, invoke
 from server.store import DEFAULT, Table, dumps
 from server.world import load_module
 from server.primitives import Dice
@@ -33,7 +33,7 @@ class Multiplayer(unittest.TestCase):
         for i in range(4):
             self.post(i,"join",{"role":i})
     def post(self,player,api,data=None,status=200):
-        key=self.keys[player] if player in range(4) else "anonymous"
+        key=self.keys[player] if player in range(len(self.keys)) else "anonymous"
         req=Request(self.url+"/"+api,dumps(data or {}).encode(),headers={"Content-Type":"application/json","Authorization":"Bearer "+key})
         try:
             response=urlopen(req,timeout=3)
@@ -43,6 +43,23 @@ class Multiplayer(unittest.TestCase):
             payload=json.load(response)
             self.assertEqual(response.status,status,payload.get("error",""))
             return payload.get("data",payload)
+    def test_ten_players_share_a_board_but_not_private_words(self):
+        for i in range(4,10):
+            self.keys.append(self.t.invite())
+            self.post(i,"join",dict(role=i%4))
+        v=self.post(9,"view")
+        self.assertEqual(v["me"]["id"],"p10")
+        self.assertEqual(v["party"][0]["id"],"p10")
+        self.assertEqual(len(set(p["name"] for p in v["party"])),10)
+        text="我把一片纸塞进他的手里。"
+        receipt=self.post(9,"declare",dict(text=text,rev=v["rev"],uid="number-ten"))
+        self.assertNotIn(text,dumps(self.post(0,"view")))
+        self.t.direct([dict(op="share",to="p8"),dict(op="give",id="elder",to="p10")],
+                      reply=dict(id=receipt["receipt"]["request"],text="只看一眼。",to="p10,p8"))
+        self.assertIn(text,dumps(self.post(7,"journal")))
+        self.assertNotIn("只看一眼",dumps(self.post(0,"journal")))
+        self.assertIn("elder",[o["id"] for o in self.post(9,"view")["bag"]])
+
     def test_automatic_worker_over_http(self):
         """Real worker and child process, with a local executable in place of a provider."""
         exe=self.t.path.parent/"local-test-dm"
@@ -53,7 +70,7 @@ assert "bedroom_attic" not in msg
 task=json.loads(msg.splitlines()[-1])["request"]
 cmd="[]"
 if task["channel"]=="outcome":
-    assert "打开了木衣柜" in str(task["facts"])
+    assert task["facts"]==[]  # opening a container generates no narrative
     reply="木柜里只有灰尘。"
 elif task["text"]=="岚舟打开木衣柜。":
     reply=""
@@ -74,7 +91,7 @@ pathlib.Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text(jso
                     return result
                 time.sleep(.06)
             self.fail("worker did not settle request")
-        with patch("server.bridge.invoke",side_effect=lambda data,**opts:invoke(data,str(exe),timeout=3,**opts)):
+        with patch("tools.replay.bridge.invoke",side_effect=lambda data,**opts:invoke(data,str(exe),timeout=3,**opts)):
             worker=Worker(self.t)
             worker.start()
             try:
@@ -85,7 +102,7 @@ pathlib.Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text(jso
                 own=settled()
                 self.assertIn("木柜里只有灰尘",dumps(own["dialogue"]))
                 self.assertFalse(own["ticket"])
-                self.assertIn("木柜里只有灰尘",dumps(self.post(1,"journal")))
+                self.assertNotIn("木柜里只有灰尘",dumps(self.post(1,"journal")))
                 self.assertEqual([q["channel"] for q in self.t.state()["inbox"]],["declare","outcome"])
                 self.assertTrue(self.t.state()["things"]["wardrobe"]["open"])
             finally:
@@ -113,7 +130,7 @@ pathlib.Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text(jso
         self.assertFalse(any("dice" in e for e in self.post(1,"view")["events"]))
         q,=self.t.state()["inbox"]
         self.assertEqual(q["channel"],"outcome")
-        self.assertTrue(q["check"]["passed"])
+        self.assertNotIn("passed",q["check"])
         self.assertEqual(q["check"]["dice"]["total"],14)
         self.assertEqual(q["audience"],["p1"])
         self.assertNotIn("暗号",dumps(self.post(1,"journal")))
@@ -154,7 +171,8 @@ pathlib.Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text(jso
         self.post(0,"declare",dict(text="我拿起画。",actor="p3",uid="chat0001",rev=4),409)
         self.post(0,"declare",dict(text="我拿起画。",cmd=cmd,uid="chat0001",rev=4),409)
         self.post(0,"declare",dict(text="我拿起画。",uid="chat0001",rev=4))
-        self.assertIn("我拿起画",dumps(self.post(1,"journal")))
+        self.assertNotIn("我拿起画",dumps(self.post(1,"journal")))
+        self.assertIn("我拿起画",dumps(self.post(0,"journal")))
         self.assertEqual(self.t.state()["inbox"][0]["actor"],"p1")
         self.assertEqual(1,self.post(0,"view")["waiting"])
         self.assertEqual(0,self.post(1,"view")["waiting"])
@@ -169,8 +187,8 @@ pathlib.Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text(jso
 
     def test_private_recap(self):
         self.t.direct([dict(op="annotate",id="mirror",to="p1",label="鉴定",text="只有风暴牧师看得见。"),
-                       dict(op="effect",id="p1",key="damage",value=3),
-                       dict(op="effect",id="p1",key="heal",value=8)])
+                       dict(op="damage",id="p1",amount=3),
+                       dict(op="heal",id="p1",amount=3)])
         r=self.post(0,"recap")
         self.assertIn("只有风暴",r["text"])
         self.assertEqual(r["stats"]["damage_in"],3)
@@ -188,7 +206,7 @@ pathlib.Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text(jso
         self.assertEqual(4,sum(r.get("replayed",False) for r in receipts))
         self.assertEqual(rev+4,self.post(0,"view")["rev"])
         events=self.post(3,"journal")["events"]
-        self.assertEqual(4,sum(e["speaker"]=="player" for e in events))
+        self.assertEqual(1,sum(e["speaker"]=="player" for e in events))
         self.assertFalse(any("dice" in e for e in self.t.history()))
         self.assertEqual(4,len(self.t.state()["inbox"]))
         self.assertEqual({"p1","p2","p3","p4"},{q["actor"] for q in self.t.state()["inbox"]})

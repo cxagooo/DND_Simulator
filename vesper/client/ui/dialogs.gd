@@ -215,7 +215,7 @@ func abilities():
         var spell=T.button(p,"",0,y,p.size.x,77,act.bind("cloud"),"flat")
         Icon.add(spell,"cloud",20,22,32,T.BLUE)
         T.label(spell,"云雾术     ·     动作  /  一环  /  专注",71,5,546,32,17,T.STRAW,true)
-        T.label(spell,"选择中心。半径 20 尺，阻断视线与借机攻击，至多一小时。",71,36,552,34,15,T.MUTED)
+        T.label(spell,"在地图上选择中心，预览半径 20 尺的范围。",71,36,552,34,15,T.MUTED)
         y+=85
     if host.state.me.get("focus",""):
         T.button(p,"结束专注    ·    "+host.state.me.focus,0,y,p.size.x,42,act.bind("dismiss"),"flat")
@@ -225,7 +225,7 @@ func sheet():
     var p=present("sheet","人物卡",706,627,"shield")
     Icon.portrait(p,e.face,3,5,106)
     T.label(p,e.name,133,4,398,52,30,T.WHITE,true)
-    T.label(p,"%s     ·     %d 级     ·     %s"%[e.role,e.level,"死亡" if e.dead else ("昏迷" if not e.hp else ("倒地" if e.prone else "清醒"))],134,58,457,39,17,T.GOLD)
+    T.label(p,"%s     ·     %d 级     ·     %s"%[e.role,e.level,"死亡" if e.dead else ("稳定" if e.stable else ("昏迷" if e.effects.get("unconscious") else ("倒地" if e.prone else "在场")))],134,58,457,39,17,T.GOLD)
     var rows=[["生命","%d / %d"%[e.hp,e.maximum]],["护甲等级",str(int(e.ac))],["移动速度","%d 尺"%e.speed],["先攻","%+d"%e.init],
         ["法术位","%d / %d"%[e.slots,e.slot_max]],["豁免难度",str(int(e.dc))],["近战命中","%+d"%e.hit],[e.weapon,e.damage]]
     for i in rows.size():
@@ -239,7 +239,7 @@ func sheet():
     T.flow(p,"生命骰   %dd%d      体质豁免  %+d     死亡豁免   %d 成功   %d 失败"%[e.hd_left,e.hd,e.con,e.saves[0],e.saves[1]],4,387,p.size.x-13,15,T.MUTED)
     var notes=e.get("notes",{})
     var width=p.size.x-4
-    if not notes.is_empty():
+    if not notes.is_empty() or e.get("resources",{}) or e.spells.any(func(key): return not key in T.ACTION):
         width=width*.5-5
         T.button(p,"人物记录",width+12,452,width,49,character_notes,"teal",17)
     T.button(p,"查看行囊",2,452,width,49,bag,"flat",17)
@@ -249,6 +249,11 @@ func character_notes():
     var sc=T.scroll(p,0,0,p.size.x-4,435)
     var notes=host.state.me.get("notes",{})
     var lines=[]
+    for key in host.state.me.get("resources",{}):
+        lines.append(key+"　"+str(host.state.me.resources[key]))
+    for spell in host.state.me.spells:
+        if not spell in T.ACTION:
+            lines.append(spell)
     for key in notes:
         lines.append(key+"\n"+notes[key])
     var words=T.flow(sc,"\n\n".join(lines),0,0,p.size.x-28,18,T.LIGHT)
@@ -305,24 +310,30 @@ func bag_select(id):
         button.tooltip_text=a[1]
 
 func give(id,feed=false):
-    var p=present("give","给队友喂药   ·   动作" if feed else "交给身旁的队友",561,417,"party")
+    var p=present("give","给队友喂药   ·   动作" if feed else "交给队友",561,417,"party")
+    var members=p
+    if host.state.party.size()>4:
+        var scroll=T.scroll(p,0,0,p.size.x,246)
+        members=T.group(scroll)
+        members.custom_minimum_size=Vector2(p.size.x-19,(host.state.party.size()-1)*82)
     var i=0
     for member in host.state.party:
-        if not member.near or member.id==host.state.me.id:
+        if member.id==host.state.me.id:
             continue
-        var b=T.button(p,"",0,i*82,p.size.x,73,func():
+        var b=T.button(members,"",0,i*82,members.custom_minimum_size.x if members!=p else p.size.x,73,func():
             close()
             host.draft({"verb":"use" if feed else "give","target":id,"to":member.id})
         )
         Icon.portrait(b,member.face,10,6,60)
         var e=host.entity(member.id)
-        T.label(b,"%s      ·      %s      ·      %d 尺"%[member.name,member.role,e.feet],92,0,391,73,17)
+        var where="%d 尺"%e.feet if e.has("feet") else member.location
+        T.label(b,"%s      ·      %s      ·      %s"%[member.name,member.role,where],92,0,391,73,17)
         i+=1
-    T.label(p,"可为 5 尺内受伤或倒地的同伴使用药水。" if feed else "同房间、相距不超过 5 尺，且对方清醒时可交接。",0,251,p.size.x,42,15,T.MUTED)
+    T.label(p,"选择队友后，可以在宣告里补充交接方式。",0,251,p.size.x,42,15,T.MUTED)
 
 func rest():
     var p=present("rest","扎营休息",564,421,"camp")
-    T.flow(p,"全员同意后才会推进时间。未熄的明火、战斗或待决行动会阻止休息。",0,2,p.size.x,16,T.LIGHT)
+    T.flow(p,"选择休息方式起草宣告，可以补充地点、警戒和时长。",0,2,p.size.x,16,T.LIGHT)
     for i in range(2):
         var k=["short","long"][i]
         var b=T.button(p,"",0,83+i*109,p.size.x,96,func():
@@ -331,7 +342,7 @@ func rest():
         )
         Icon.add(b,"camp" if not i else "moon",19,30,34,T.GOLD)
         T.label(b,["短休  ·  1 小时","长休  ·  8 小时"][i],74,9,423,36,19,T.STRAW,true)
-        T.label(b,["伤者使用一颗可用生命骰，恢复回气。","恢复生命、上限与法术资源，每日一次。"][i],74,45,414,36,15,T.MUTED)
+        T.label(b,["可以说明要使用的生命骰。","可以说明守夜和扎营安排。"][i],74,45,414,36,15,T.MUTED)
 
 func join(url,_invite,nickname,role):
     join_address=url
@@ -370,7 +381,7 @@ func accept_invite(text):
 
 func people():
     var p=present("people","邀请同伴",637,444,"party")
-    T.flow(p,"一张团桌支持四名玩家。桌主可以在 vesper 目录生成独立席位码，再分别交给同伴。",0,2,p.size.x,17,T.LIGHT)
+    T.flow(p,"同屏可轮换四个席位。更多同伴可用独立席位码加入，桌主在 vesper 目录生成后分别交给同伴。",0,2,p.size.x,17,T.LIGHT)
     T.label(p,"桌主工具",0,88,442,32,15,T.GOLD)
     T.label(p,"./dm -t "+OS.get_environment("VESPER_TABLE")+" invite",0,128,p.size.x,48,16,T.STRAW)
     T.flow(p,"同伴可在入桌时粘贴地址和席位码。当前地址为 "+host.net.url+"。本机回环地址只能用于这台电脑。",0,196,p.size.x,15,T.MUTED,4)

@@ -6,8 +6,9 @@ from pathlib import Path
 import tempfile
 
 from voice_lab import LAB, SCHEMA, base, call, dumps, read
-from server.bridge import dispatch
-from server.store import DEFAULT, Table
+from tools.replay.bridge import dispatch
+from server.store import DEFAULT
+from tools.replay.table import Table
 from server.world import load_module
 
 

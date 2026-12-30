@@ -107,7 +107,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--out",type=Path,default=ROOT/".local"/"qa")
     parser.add_argument("--full",action="store_true",help="also render each room and all public models")
-    parser.add_argument("--only",choices=["hall","bedroom","lobby","gallery"])
+    parser.add_argument("--only",choices=["hall","bedroom","lobby","gallery","party"])
     args=parser.parse_args()
     args.out.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(prefix="vesper-chrome-") as td, ExitStack() as stack:
@@ -116,6 +116,11 @@ def main():
         hall,a=stack.enter_context(example(td/"hall","foyer",[16,15]))
         bedroom,b=stack.enter_context(example(td/"bedroom","bedroom",[20,20,2,20,1,18,7,2,4]))
         spec=dict(only=args.only,foyer=a,bedroom=b,lobby=lobby,out=str(args.out.resolve()))
+        if args.full or args.only=="party":
+            crowd,info=stack.enter_context(example(td/"party","foyer",[]))
+            for i in range(2,10):
+                crowd.join(crowd.invite(),role=i%4)
+            spec["party"]=info["authed"]
         if args.full or args.only=="gallery":
             from server.game import Game
             from server.catalog import MODELS

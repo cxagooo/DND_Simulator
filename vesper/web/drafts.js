@@ -12,7 +12,7 @@ export const all=v=>[...visible(v),...v.bag];
 const coords=([x,z])=>'第 '+(x+1)+' 列第 '+(z+1)+' 行';
 export function nameAt(v,id){
   const items=all(v),item=items.find(e=>e.id===id);
-  if(!item)return '';
+  if(!item)return v.party?.find(member=>member.id===id)?.name||'';
   let name=(item.room_name?item.room_name+'的':'')+item.name;
   if(item.at&&items.some(e=>e.id!==id&&e.name===item.name))name+='（'+coords(item.at)+'）';
   return name;

@@ -9,7 +9,8 @@ import sys
 import threading
 import urllib.parse
 
-from server.httpd import EFFORTS,Host
+from server.agent_calls import EFFORTS
+from server.httpd import Host
 from server.primitives import RuleError, require
 from server.store import ROOT
 from server.session import prepare,start
@@ -37,7 +38,7 @@ def main():
     cli.add_argument("--bind",default="127.0.0.1",help="默认仅本机。受信任的局域网可指定网卡地址")
     cli.add_argument("--port",type=int,default=8274)
     cli.add_argument("--serve",action="store_true",help="只运行团桌服务器")
-    cli.add_argument("--invites",type=int,choices=range(5),default=0,help="在桌主终端打印几个新席位码")
+    cli.add_argument("--invites",type=int,default=0,help="在桌主终端打印几个新席位码")
     cli.add_argument("--local",type=int,choices=range(1,5),default=1,help="同屏轮流使用的本地席位数")
     cli.add_argument("--join",metavar="URL",help="只启动远端玩家客户端")
     cli.add_argument("--invite",default=os.getenv("VESPER_INVITE",""),help="由桌主分发的持久席位码")
@@ -53,6 +54,7 @@ def main():
     cli.add_argument("--physical",action="store_true",help="允许本桌在个人 d20 检定中上报实体骰面，此设置会保留")
     cli.add_argument("godot",nargs=argparse.REMAINDER,help="用 -- 隔开的 Godot 参数")
     args=cli.parse_args()
+    require(args.invites>=0,"邀请人数不能为负数")
     if args.reconnect:
         require(args.web and args.table and not (args.start or args.module or args.physical or args.join
                 or args.lobby or args.serve or args.invites or args.name),"仅支持 --web -t 已有桌名 --reconnect")

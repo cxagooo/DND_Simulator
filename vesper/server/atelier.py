@@ -8,7 +8,7 @@ from .agent_rpc import AgentError,spec
 from .appearance import validate_tracks
 from .catalog import MODELS
 from .game import Game
-from .primitives import RuleError,require,ident,string
+from .primitives import require,ident,string
 from .scenery import PARTS
 from .store import DEFAULT,ROOT,dumps
 from .tools import S,I,A
@@ -156,7 +156,7 @@ class Workshop(threading.Thread):
                 self.table.art_job(key,status="queued")
             else:
                 self.table.art_job(key,status="failed",reason=reason)
-                print("造型未交付",key,reason,"剧情和规则已保留",flush=True)
+                print("造型未交付",key,reason,"已记录的剧情和棋盘未变",flush=True)
         finally:
             self.table.rendering=None
             assistant.close()

@@ -8,6 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
 
+from . import layout
 from .browser import relief_for_view
 from .httpd import Handler
 from .primitives import RuleError, require
@@ -38,7 +39,7 @@ def snapshot(view,options):
     require(exe,"Three.js 快照需要 Chromium 或 Chrome。可用 CHROMIUM_BIN 指定浏览器可执行文件。")
     data=dict(view=view,options=options)
     if options["mode"]=="inspect" and any(
-        e["id"]==options["target"] and e.get("variant") for e in view["here"]+view["bag"]
+        e["id"]==options["target"] and e.get("variant") for e in layout.projected(view,bag=True)
     ):
         data["detail"]=relief_for_view(view,options["target"])
     with TemporaryDirectory(prefix="vesper-still-") as td, ThreadingHTTPServer(("127.0.0.1",0),Still) as host:

@@ -19,7 +19,7 @@ def summarize(g,pid,events,after=0):
         kind=ev["kind"]
         mine=ev.get("actor")==pid
         if mine and kind=="move":
-            stats["steps"]+=len(ev.get("path",[]))
+            stats["steps"]+=len(ev.get("path",ev.get("map_path",[])))
         if mine and ev.get("dice") and kind=="roll":
             stats["checks"]+=1
             stats["reported"]+=int(ev["dice"].get("source")=="reported")
@@ -48,13 +48,13 @@ def summarize(g,pid,events,after=0):
     bag=[o["name"]+(f" ×{o['count']}" if o.get("count",1)>1 else "") for o in g.bag(pid)]
     equipped=g.things[p["equip"]]["name"] if p["equip"] else "空手"
     title=g.s["title"]+"  /  "+p["name"]
-    status="已阵亡" if p["dead"] else "已稳定" if p["stable"] else "昏迷" if not p["hp"] else "倒地" if p["prone"] else "清醒"
+    status="已阵亡" if p["dead"] else "已稳定" if p["stable"] else "昏迷" if p["effects"].get("unconscious") else "倒地" if p["prone"] else "未标记异常状态"
     brief=[
         f"{title}     {render_time(g.s['clock'])}    {g.rooms[p['room']]['name']} · {status}",
         f"生命 {p['hp']}/{p['maximum']}     法术位 {p['slots']}/{p['slot_max']}     生命骰 {p['hd_left']}d{p['hd']}     右手 · {equipped}",
         f"已记录 {count} 条见闻，行走 {5*stats['steps']} 尺，投骰及个人检定 {stats['checks']} 次，含实体骰 {stats['reported']} 次。",
         f"伤害结算 · 造成 {stats['damage_out']}，受到 {stats['damage_in']}（含溢出），实际治疗 {stats['recovered']}。",
-        "到过的地点    "+"  ·  ".join(g.rooms[k]["name"] for k in p["visited"]),
+        "到过的地点    "+"  ·  ".join(g.rooms[k]["name"] for k in g.explored(p)),
         "当前行囊    "+("、".join(bag) or "无"),
     ]
     if lines:

@@ -38,8 +38,8 @@ def web_files():
                 "docs/browser.md","docs/agent.md","docs/protocol.md","docs/design-log.md","docs/choices.md","docs/player.md","docs/voice.md",
                 "docs/voice-comparison.html"):
         yield ROOT/key
-    # The historical one-shot runner is used by source-only voice experiments.
-    yield from (f for f in sorted((ROOT/"server").glob("*.py")) if f.name!="bridge.py")
+    # The live server has no dependency on the offline tools/replay package.
+    yield from sorted((ROOT/"server").glob("*.py"))
     for skill in ("vesper-dm","vesper-voice","vesper-engine","vesper-route","vesper-roleplay","vesper-dictation"):
         folder=ROOT/"skills"/skill
         yield folder/"SKILL.md"
@@ -79,7 +79,7 @@ def bundle(output):
 
 
 if __name__=="__main__":
-    cli=argparse.ArgumentParser(description="打包含规则和模组的 Three.js 桌主版，不含存档和席位码。")
+    cli=argparse.ArgumentParser(description="打包含棋盘和模组的 Three.js 桌主版，不含存档和席位码。")
     cli.add_argument("--out",type=Path,default=ROOT/"dist"/"vesper-web.zip")
     try:
         print(bundle(cli.parse_args().out))

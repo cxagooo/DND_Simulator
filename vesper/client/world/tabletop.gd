@@ -601,9 +601,10 @@ func update_zones(zones):
         b.circle(0,.094,0,.23,.018,tint,"mist",true,17)
         b.flush()
 
-func preview_radius(at,radius):
+func preview_radius(at,radius,room_id=""):
     preview([])
-    cursor=K.pivot(transient,house.at(at))
+    var section=stage.sections[room_id if room_id in stage.sections else area.id]
+    cursor=K.pivot(transient,section.house.at(at))
     preview_key="radius"
     var b=K.new(cursor)
     b.circle(0,.107,0,radius/5.,.022,"96dac6","glow",true,48)
@@ -611,8 +612,8 @@ func preview_radius(at,radius):
     b.cyl(0,.081,0,radius/5.,radius/5.,.005,"73cacf27","film",48)
     b.flush()
 
-func preview(at,path=[],ok=true,danger=false,room_id="",map_path=[]):
-    var preview_id=room_id+str(at)+str(path)+str(ok)+str(danger)+str(map_path)
+func preview(at,path=[],room_id="",map_path=[]):
+    var preview_id=room_id+str(at)+str(path)+str(map_path)
     if preview_id==preview_key or not board:
         return
     preview_key=preview_id
@@ -624,7 +625,7 @@ func preview(at,path=[],ok=true,danger=false,room_id="",map_path=[]):
         return
     cursor=K.pivot(transient)
     var b=K.new(cursor)
-    var col="e7bb73" if danger else ("71dfcf" if ok else "ea826d")
+    var col="71dfcf"
     var curr=stage.sections[room_id if room_id in stage.sections else area.id].house.at(at)+Vector3.UP*.064
     b.box(curr.x,curr.y-.022,curr.z,.92,.009,.92,Color(col,.132),"film")
     for s in [-1,1]:
@@ -674,7 +675,7 @@ func animate_event(event):
     var actor=nodes.get(event.get("actor",""))
     var t=nodes.get(event.get("target",""))
     if fx=="heal" and actor:
-        wave(actor.position,"88e19d")
+        wave(t.position if t else actor.position,"88e19d")
     if not t:
         return
     if fx=="water":

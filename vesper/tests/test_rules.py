@@ -5,11 +5,12 @@ from pathlib import Path
 import tempfile
 import unittest
 from server.primitives import Dice, RuleError, parse_roll, walk, clear_line
-from server.game import Game
+from tools.replay.game import Game
 from server.world import load_module
-from server.store import Table, DEFAULT, dumps
+from server.store import DEFAULT, dumps
+from tools.replay.table import Table
 from server.director import validate_world
-from server.bridge import context, dispatch
+from tools.replay.bridge import context, dispatch
 from server.tools import rpc, validate
 
 def draws(*values):
@@ -213,8 +214,11 @@ class Exploration(unittest.TestCase):
         self.assertIsNone(sight())
         copied=p["visited"][:]
         g.dice=Dice(lambda n:10)
+        p2["display"]={"nursery":False}
         act(g,"open",key)
         self.assertIsNone(sight("p2"))
+        p2["display"]={}
+        self.assertTrue(sight("p2"))
         self.assertNotIn("婴儿床",dumps(g.view("p2")["events"]))
         self.assertIn("10 尺处的婴儿床",dumps(g.view("p1")["events"]))
         self.assertEqual(p["visited"],copied)
@@ -227,9 +231,12 @@ class Exploration(unittest.TestCase):
         self.assertFalse(sight()["objects"])
         g.things["cradle"]["hidden"]=False
         g.apply_ops([dict(op="zone",id="mist",room="nursery",kind="fog",radius=5,at=[2,2])])
+        self.assertTrue(sight()["objects"])
+        p["display"]={"cradle":False}
         self.assertFalse(sight()["objects"])
+        p["display"]={}
         g.apply_ops([dict(op="unzone",id="mist"),dict(op="zone",id="smoke",room="bedroom",kind="fog",radius=5,at=[6,0])])
-        self.assertIsNone(sight())
+        self.assertTrue(sight())
         g.apply_ops([dict(op="unzone",id="smoke"),dict(op="edit",id=key,set=dict(sight=0))])
         self.assertIsNone(sight())
 

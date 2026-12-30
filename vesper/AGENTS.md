@@ -1,92 +1,50 @@
 # 暮影桌操作与动作记录
 
-修改引擎前先读[引擎设计指示](docs/design-log.md)。按用户要求，每次收到新的引擎设计或调整指示，追加用户原话并更新该文档的现行约定。旧指示和新指示分条保留。保留一个固定输入框，普通动作默认拟稿，Ctrl 可直接发送，DM 检定弹窗可直接投骰。团志只展示玩家和 DM 两类发言。
+修改引擎前先读[引擎设计指示](docs/design-log.md)。每次收到新设计或调整指示，追加用户原话并同步现行约定。新旧指示分条保留。主持、续跑、备团或复盘先读 [vesper-dm](skills/vesper-dm/SKILL.md)。以下命令在 `vesper/` 下执行，和上层赤帆港的 `./act` 分开。
 
-在这个目录主持、续跑、备团或复盘时，先读 [vesper-dm](skills/vesper-dm/SKILL.md)。在 `vesper/` 下执行本文命令。Godot 与独立的 Three.js 玩家端共用规则进程、工具协议和存档。浏览器使用 `./run --web`，同桌的其他玩家可用浏览器直接打开桌主地址。见[浏览器说明](docs/browser.md)。不要用上层目录的场景命令操作本桌。
+## 先看现场
 
-先查 `./dm catalog`、`./dm -t 桌名 status`、`./dm -t 桌名 view p1` 和目标的 `world --id`，再组合人物、物件、回合与距离。主持可见的 `world`、`status` 和未过滤的团志不得直接发给玩家。
+Godot 和 Three.js 共用同一张棋盘。用 `./dm catalog` 查工具，指定桌名后依次读 `status`、`inbox`、`view p1`、`character p1`、`notes` 和 `world --id 目标`。`world`、私骰、DM 笔记和全桌调用记录只给主持。`journal --player p1` 表示当时发给该席的事件。玩家知道的内容和人物知道的内容需要分别判断。
 
-## 处理宣告
+拿到宣告后，先查 `request.steps`、`dm_rolls` 和 `check`，再查当前场景、模组和人物记忆。由主持决定能否做到、谁看见或听见、是否需要投骰、消耗、经过时间、敌人反应和剧情。模组中已有的 on、commands、clues、策略、数值和历史操作供主持参考。读到一串旧操作时，按当下情形挑选结果，用现行工具记录。不要把旧脚本原样提交，也不要沿用上次的成功、伤害或落点。
 
-- 主 DM 只流式展示已明确听众的最终正文，直接 NPC 回应只取 `route=reply` 的正文。需要顺带保存笔记或检定时，用 `vesper_reply` 传入空 `text` 预备变更，最终按 `audience,text` 回复。临时行不占团志序号。用 `python3 -m unittest discover -s tests -p test_streaming.py` 验证断线、受众和只提交一次。
+## 从宣告到叙述
 
-- 自动主持先加载 [分流 Skill](skills/vesper-route/SKILL.md)。同室普通步行须整条路径复核通过。战斗、陷阱、额外时钟影响或其他中断时不提交试走。直接对白由 [角色扮演 Skill](skills/vesper-roleplay/SKILL.md) 接续人物记忆，含行动的对白先拟稿，再交主 DM 裁定。检定结果直接续给主 DM。先用临时桌执行 `python3 -m unittest discover -s tests -p test_routing.py`。
-- 本机桌主在团志顶栏打开 Agent，可分别设置等级，按宣告查看各调用的输入输出与工具内容。调用记录含幕后资料，勿提交或对玩家开放 `*.agents.sqlite*`。用 `python3 tools/agent_wire.py` 检查真实 CLI 与回环模型的通讯，用 `python3 tools/online.py --gl` 和 `python3 tools/web.py --out /tmp/vesper-qa` 验证两个前端。
+- 玩家只有一个固定输入框。按钮默认拟稿，按住 Ctrl 直接发本次文字，Shift 逐行追加，二者同时按住时优先追加。语音在 Agent 旁选 Whisper 或 Codex，按住麦克风或 F8，松开追加，Esc 取消。`POST /declare` 只发最终文本及请求号和版本。任何人可随时说明意图。
+- [分流 Agent](skills/vesper-route/SKILL.md) 可以处理肯定无事的同室步行。风险或歧义转给主 DM。[扮演 Agent](skills/vesper-roleplay/SKILL.md) 只在明确的普通对话时直接回应，自己选择值得记住的见闻。混合行动仅拟台词。主人物资料用 `modules/voices/<模组编号>.json`，参考[口吻 Skill](skills/vesper-voice/SKILL.md)。
+- 主 DM 在 `server/agent.py` 接续本桌会话。既可直接叙述，也可多次调用 `vesper_adjudicate` 或 `vesper_resolve`。一次操作批次原子提交，用不同 `step` 标记不同步骤。重试沿用原请求、步骤名和内容。已有结果仍可补写后果。投骰工具只记原始数字。
+- 玩家原话默认只给本人和 DM。用 `share` 逐席转发原话，`journal` 给其他席位分别叙述，`memory` 单独记录人物所得。公开片段和私密宣告分开。最终 JSON 先写 `audience` 再写 `text`。只流式发送选定受众的最终正文。可先用空 `text` 的 `vesper_reply` 预备非随机改动或笔记，与正文一起提交。玩家团志只显示玩家和 DM。
+- 开团、重连、调用检查和协议详见[长会话](docs/agent.md)、[浏览器](docs/browser.md)、[工具协议](docs/protocol.md)。`./dm -t 桌名 agent` 可查状态。桌主在团志顶栏 Agent 弹窗设置各角色推理等级并查看调用原文。不要分享 `*.agents.sqlite*`。当前服务返回 `protocol=2`、`dm_api=2`。接回原桌先确认旧进程已停，再用 `./run --web -t 桌名 --reconnect`。刷新网页不会替换后端。
 
-- 玩家可在 Agent 旁选 Whisper 或 Codex，按住麦克风或 F8 录入。松开追加草稿，Ctrl 直发，Shift 优先追加，Esc 取消。`POST /transcribe/whisper` 与 `POST /transcribe/codex` 只返回听写文字，最终按原有 `/declare` 处理。验证用临时桌 `python3 tools/online.py` 和 `python3 tools/web.py --only hall --out /tmp/vesper-voice-qa`，均使用模拟音频。
+## 现行工具速查
 
-- 遇到「主持处理出错」先核对在用服务，刷新浏览器不会替换 Python 进程。新版 Web 服务返回 `Vesper/2` 和 `dm_api=1`。确认旧服务已停且原桌空闲时，用 `./run --web -t 桌名 --reconnect` 保留原席位和待答请求。用临时桌执行 `python3 tools/web.py --only hall` 和 `python3 tools/agent_package.py` 验证新网页识别旧服务、切换后原请求重试和打包续团。
+下表 JSON 为操作数组中的元素，`verb` 为 `resolve` 的快捷指令。手动主持可先 `./dm -t 桌名 simulate @改动.json --actor p1` 查看副本的 `changed`，再用 `adjudicate 请求号 @改动.json --step 步骤名` 和 `reply 请求号 '叙述' --to p1`。独立布景用 `apply`。核对当前版本、席位和真实编号。
 
-- 人物对白见[口吻 Skill](skills/vesper-voice/SKILL.md)。自动主持从项目加载正文，不依赖全局技能目录。手动主持时只选一种口吻。备团可以用 `modules/voices/<模组编号>.json` 按地点和人物编号记录其能说出口的见闻、关系与信念。勿写后台真相或其他席位的隐私。验证用 `python3 tools/voice_replay.py` 在临时桌重放已保存的响应，见[同场试验](docs/voice.md)。
-- 隔门施法和射击先查同层坐标、敞开的门和遮挡，主持自行判断视线、距离与先攻。确认可以原地结算才用 `vesper_resolve` 的 `{"cmd":{"verb":"flame","target":"shade"}}`，目标须在本席当前场景或相邻投影中。预设工具不适用时在同一轮改用自由裁定。需要先读实骰时用 `vesper_adjudicate` 的 `{"ops":[{"op":"roll","key":"save","expr":"1d20+2"}]}`。按本次加值替换示例，沿用原请求中同名实骰，按结果提交消耗与后果。用 `python3 -m unittest discover -s tests -p test_agent.py` 验证隔门施法、未命中、闭门、旧桌重试、私骰及断线续判。
-- 普通宣告只发最终文字，`POST /declare` 的请求体是 `uid,rev,text`。动作最后一步按住 Shift 逐行追加，按住 Ctrl 直接发送，二者同时按住时优先追加。整段只发送一次。核对 `./dm inbox` 里的真实意图。读取 `./dm view p1`、目标、距离和当前回合。用 `python3 tools/online.py` 验证连续追加、撤销、手写内容保护和整段发送。
-- 本席 `ticket.kind=check` 且 `roll_now` 为真时，点「确认投骰」发送 `POST /roll-check`，只传 `uid,rev,ticket`。桌面已经掷骰、支付代价并把原请求转为 `outcome`。按 `check` 及 `facts` 叙述，勿再执行 `resolve`。用 `python3 tools/online.py` 验证直发、保留草稿和一键检定。用 `VESPER_LOOPBACK=1 python3 -m unittest discover -s tests -p test_network.py` 验证票号、身份及重试。
-- 对需要规则的 `declare`，使用 `./dm resolve "$QID" '{"verb":"open","target":"wardrobe"}' --rev "$REV" --uid "$UID1"`。同一编号进入 `outcome` 后只读 `facts`，用 `./dm reply "$QID" '柜门开了，里面只有薄灰。'` 描述本次真实结果。若是问话或自由裁定，可直接 `reply`，需要改动时带 `--ops`。举例文字不能当作实况。
-- 在桌主存档目录核对 `resources.json`、`journal.md`、`dm-notes.md`、`character-p1.md` 等文件的版本。需要恢复时运行 `./dm sync`。只在测试桌验证。运行 `python3 -m unittest discover -s tests -p test_declarations.py`、`python3 tools/online.py`、`python3 tools/peers.py` 验证一处输入、改写、投骰、交接与两种发言。
-
-## 主持记忆与引擎制作
-
-自动主持来自 `server/agent.py`，每桌独立续接。用 `./dm -t 桌名 agent` 查看实际模型、强度、技能、续接与交付状态。先查 `./dm -t 桌名 character p1`、`./dm -t 桌名 notes` 和按当时听众过滤的团志。见[长会话说明](docs/agent.md)和[引擎制作 Skill](skills/vesper-engine/SKILL.md)。工作中的团桌切勿拿来试验。
-
-| 能力 | 调用示例 | 条件和检查 |
+| 场景 | 调用示例 | 前提与核对 |
 | --- | --- | --- |
-| 更新人物卡和幕后记录 | `./dm apply '[{"op":"page","id":"gm","key":"约定","text":"第三声钟响前归还。"}]'` | 先读当前章节，合并尚有效的内容。写给该玩家的内容用 `id=p1` 等。空文字删除。自动主持在 `vesper_reply.pages` 内省略 `op`。核对卡片、DM 笔记及其他席的视图。 |
-| 追加 DM 叙述 | `./dm apply '[{"op":"journal","to":"p1","text":"钟响了。"}]'` | 仅用于本地主持独立叙述，受众为玩家或所在房间。有待答请求时使用其原编号回复。核对 `./dm journal --player p1`。 |
-| 试穿现场盔甲 | `./dm simulate @examples/wolf.json --actor p1` | 示例限独立测试桌。用 `./run --web --manual -t 试装 --start gallery` 建桌并入席，在另一终端设 `export VESPER_TABLE=试装`，随后 `./dm play p1 '{"verb":"approach","target":"suit0"}'`。核实未交战、可接触、人物身形、熟练、耗时和基础 AC，确认后用新版本和请求号提交 `apply`。自动主持能复用 `wolf_steel` 造型，目标、AC 和耗时须现场重定。 |
-| 穿脱或交接已穿过的护甲 | `{"op":"toggle_armor","id":"suit0","to":"p1","seconds":300}` | 使用原物件，须在本人行囊、战斗外。普通动作用 `{"verb":"use","target":"suit0"}`。核实 `character p1`、盾牌、站位、时钟及实际穿戴者。脱下后可转交。 |
-| 挂载和撤下动态外观 | `./dm simulate @examples/raven.json --actor p1`，撤下用 `{"op":"visual","id":"p1","key":"breastplate","design":null}` | 先用 `design` 登记可复用的造型。新效果可由自动主持通过 `vesper_engine` 委托并立即随裁定挂载。交付只改变外观。验收时检查两端实际画面、重启和存档，禁止重做动作。 |
-| 点灯后两只光蛾绕灯飞行 | `./dm simulate @examples/moths.json --actor p1` | 示例目标为灯塔试演的 `lamp`，换桌先查真实灯具编号、外形、位置和亮灭，替换示例中的目标。点灯由本团另行裁定。熄灯时加 `{"op":"visual","id":"lamp","key":"moths","design":null}`。用 `python3 tools/agent_clip.py --scene moths` 检查取景和动画接缝。 |
+| 测距与路径 | `./dm measure p1 mirror`、`./dm preview p1 '{"room":"hall","at":[4,5]}'` | 改成实际目标。量尺含隐藏物，参考线仅用本席地图。5 尺一格。路线为空时仍可指明落点。 |
+| 摆棋、穿门 | `{"op":"relocate","id":"p1","room":"hall","at":[4,5]}`、`{"verb":"move","room":"hall","at":[4,5]}` | 可以跨层、叠放。move 能画出路线时带动画。核对 `me.at`、`me.map_at` 和已走路线。单纯摆放不推测经过的门。 |
+| 门、柜、观察 | `{"verb":"open","target":"wardrobe"}`、`{"op":"annotate","id":"mirror","to":"p1","text":"木框内沿刻着细纹。"}` | 先裁定锁、距离和线索。双向门同步开闭。按需要同批 `display` 遮住房间或物件。查两席 `view` 和 `frame`。 |
+| 显示与分席 | `{"op":"display","id":"nursery","to":"p2","visible":false}`、`{"op":"share","to":["p2"]}` | `visible:null` 恢复默认。`share` 需要现有宣告。用 `journal --player p2` 和另一席对照，单独判断 NPC 所知。 |
+| 玩家亲投 | `{"op":"check","to":"p1","label":"开锁","expr":"1d20+3","dc":12}` | 确认按钮直投，报点另用本人原始骰面。DC 默认私密。查 `check.dice`，自行处理成败与代价。撤销用 `dismiss`，替换加 `replace:true`，旧版休息投票可用 `clear_vote` 清除。 |
+| 命中与伤害 | `{"op":"hit","expr":"1d20+4","ac":13}`、`{"op":"damage","id":"shade","amount":5,"by":"p1"}` | 核对目标和加值。hit 返回骰与差值。伤害写净值。0 生命不会触发死亡、豁免、敌人行动或结束战斗。独立实骰用带 key 的 roll。 |
+| 资源、回合、时间 | `{"op":"resource","id":"p1","key":"铜针","delta":-1}`、`{"op":"track","order":["p1","p2"],"active":"p2","round":2}`、`{"op":"clock","seconds":6}` | 人物卡既有字段用 stat，任意计数用 resource。查 `character p1`、`status`、`resources.json`。改时间不会触发任何定时后果。 |
+| 物品、穿戴与展示 | `{"op":"give","id":"elder","to":"p1"}`、`{"verb":"equip","target":"elder"}`、`{"op":"attach","id":"hat","to":"p1","socket":"head"}` | 查同一物件的 owner、equip 或 parent。收进容器用 store。转移或卸下物件不自行增减数值，明确调用 fit 或 toggle_armor 可同时改 AC。 |
+| 长期记录 | `{"op":"page","id":"gm","key":"约定","text":"第三声钟响前归还。"}`、`{"op":"memory","id":"rose","text":"她记住了他的名字。"}` | page 按节替换，空文字删除。id 为本人则写人物卡。查 `notes`、`character p1`、`world --id rose`。 |
+| 雾、火与照明 | `{"op":"zone","id":"mist","kind":"fog","room":"hall","at":[5,4],"radius":20}`、`{"op":"edit","id":"family","set":{"fire":1}}` | 看实际落点。雾、光、火供展示与测量。想熄火、移除区域、消耗水或处理专注时逐项写入。可用 to 控制标记的受众。 |
+| 单次动画 | `{"op":"fx","actor":"p1","target":"shade","fx":"flame","to":"p1,p2"}` | 选择同时显示两个棋子的席位。只演示，另行裁定后果。用 `test_board.py` 检查收件人与无附加消耗，`tools/online.py` 和 `tools/web.py` 运行前端。 |
 
-## 已有主持工具
+## 模组动作和新表现
 
-下表的 JSON 是 `resolve` 的动作参数。桌主另可用 `./dm -t 桌名 play p1 '…'` 执行玩家明确委托的独立操作。不要对同一宣告再用一次 `play`。先查 `here`、`bag`、`extra`、`me.abilities`、`ticket.choices`。遇到先攻、豁免、反应、倒地、借机或待决宣告停下等玩家。重试复用 `--uid`，新行动重新裁定。
-
-| 做法 | 指令示例 | 前提与验证 |
-| --- | --- | --- |
-| 预览并行走 | `./dm preview p1 '{"at":[4,3]}'`、`{"verb":"move","at":[4,3]}` | 5 尺一格，避免切墙角。经过队友时每格额外消耗 5 尺，不能主动停在同一格。实走后核对 `me.at` 和 `ticket`。 |
-| 同层穿门行走 | `./dm preview p1 '{"room":"hall","at":[4,5]}'`、`{"verb":"move","room":"hall","at":[4,5]}` | 已开门且目的地在本席 `floorplan.rooms`。房间内列、行从 0 起。按 `map_path` 预览，落点查 `room.id / me.at`。遇到先攻或检定停下。用 `test_floor.py` 和 `client/tests/continuous.gd` 验证。 |
-| 走近隔壁物件 | `{"verb":"open","target":"hall_kitchen"}` | 从前厅打开通往大厅的门后，先查本席 `floorplan.others` 有此目标和操作。执行后核对站位、门和中断，勿再重复穿门。 |
-| 查看和布置连通区域 | `./dm world --room foyer`、`./dm frame p1 --renderer web --grid --out .local/开门.png` | 桌主查 `layout`，新增房间可设 `map_level` 和 `origin`。近看与截图受本席视角限制。用 `./check --web --full` 在临时桌验证。 |
-| 细看 | `{"verb":"inspect","target":"mirror"}` | 探索时自动靠近，战斗中先走到 5 尺内。暗骰按观察者与照明分别缓存，确认本人 `detail`。 |
-| 村街上强行带孩子进屋 | `{"verb":"custom","target":"rose","key":"force_inside","confirm":true}` | 也可指定 `thorn`。先查目标的 `world --id` 有这项操作、孩子仍在、能够接近、玩家确实动手。劝说或询问不触发。只处理这次变故，不自动开门入屋。用 `python3 -m unittest discover -s tests -p test_recovery.py` 在临时桌验证两个目标、劝说分支、站位、时间和重试。 |
-| 用鹿角装饰礼帽 | `{"verb":"custom","target":"denfire","key":"decorate_hat","confirm":true}` | 须有原礼帽 `hat`、鹿角尚在、可接近壁炉，确认玩家要把鹿角系在帽上。原帽挂在人物的 `head`，可用 `take hat` 收回，再用 `{"verb":"custom","target":"hat","key":"wear_hat"}` 戴上。用 `test_recovery.py` 验证无帽拒绝、移动跟随、取戴和避免重复取角。 |
-| 原地观察 | `{"verb":"gaze","target":"mirror"}` | 目标在 5 尺外、30 尺内且视线通畅。视觉线索须满足各自的距离要求。检查 `me.at` 保持不动。 |
-| 望进门内 | `./dm frame p1 --mode doorway --target bedroom_nursery --out .local/门口.png` | 门开着、5 尺内且视线清楚。只读操作，检查门的 `outlook` 与本席 `routes`，不会跨过门槛。 |
-| 操作门柜 | `{"verb":"open","target":"wardrobe"}`、`{"verb":"enter","target":"bedroom_nursery"}` | 门先开再过。打开事件可中断。在现场检查 `room`、`open`、`parent`。 |
-| 拿取和展示 | `{"verb":"take","target":"elder"}`、`{"verb":"equip","target":"elder"}` | 拆画耗时，留空框。画布进入原持有人的 `bag`，手持后查 `me.equip`。 |
-| 展开画布 | `{"verb":"custom","target":"elder","key":"show","confirm":true}` | 须手持画卷。重开行囊点“展示画像”。只向 20 尺内有视线的角色展示。用 `witnesses p1 --range 20` 和各自的记忆核对。 |
-| 给同伴喂药 | `{"verb":"use","target":"medicine","to":"p2"}` | 随身有药水，队友未死且没满血、5 尺内、动作可用。检查药量、回复和倒地状态。 |
-| 松手、收回、交接 | `{"verb":"drop","target":"elder"}`、`{"verb":"unequip"}`、`{"verb":"give","target":"elder","to":"p2"}` | 手持物松手落在当前脚下。交接需同室、5 尺内、对方清醒。查看同一编号的 `owner` 或 `at`。 |
-| 喂苹果、夹进狼嘴 | `{"verb":"custom","target":"bench","key":"feed","confirm":true}`、`{"verb":"custom","target":"wolf2","key":"bite","confirm":true}` | 操作台需同持画布与苹果。检查画布回包和 `memory`。狼标本需苹果，核对 `parent`、`socket`。 |
-| 银叉撬锁、砸锁 | `{"verb":"custom","target":"locker","key":"pry","confirm":true}`、`{"verb":"attack","target":"locker","confirm":true}` | 持有餐厅银叉。力量劣势，失败弯曲。砸锁按 AC 和耐久判定。锁断后另行开柜。 |
-| 盾牌、弩、弩矢 | `{"verb":"shield"}`、`{"verb":"equip","target":"bow0"}`、`{"verb":"shoot","target":"suit0","confirm":true}` | 两手弩需卸盾。按当前武器核对射程与命中。每击消耗一支。击落的头盔是可拾取物。 |
-| 光源和火势 | `{"verb":"light"}`、`{"verb":"use","target":"wick2"}`、`{"verb":"ignite","target":"family","confirm":true}`、`{"verb":"douse","target":"family"}` | 检查火绒盒、满水袋、燃烧阶段。双处起火需另投检定，取消保留水。厨房水桶或水井可 `use` 补水。 |
-| 云雾术和解消 | `{"verb":"cloud","at":[5,4],"confirm":true}`、`{"verb":"dismiss"}` | 风暴牧师在“动作”里选择。需空手、一环位、动作和 120 尺内无遮挡的点。核对 `zones`、`me.focus`。半径 20 尺，中心固定，最多一小时。受伤后按 `ticket` 处理专注豁免。 |
-| 投骰与确认 | `{"verb":"roll","expr":"1d20+4","mode":-1}`、`{"verb":"answer","ticket":"替换为实际编号","choice":"roll"}` | 自由骰不清待办。实体骰仅在票据有 `report_count` 且玩家明确报点时传 `reported` 原始骰面。 |
-| 战斗 | `{"verb":"flame","target":"shade","confirm":true}`、`{"verb":"stand"}`、`{"verb":"end"}` | 核对先攻、动作、手部、距离、视线和本人票据。生命汲取先处理溢出，再看体质、反应或死亡豁免。天然 20 苏醒后仍倒地。 |
-| 团队 | `{"verb":"pin","at":[5,2]}`、`{"verb":"rest","kind":"short"}`、`{"verb":"vote","ticket":"表决号","yes":true}` | 标记只给在场者。休息全员同意后推进时钟。全队稳定可用 `wait` 等最早苏醒。 |
-
-## 临时动作与复用
-
-主持批处理用 `./dm -t 桌名 simulate @动作.json --actor p1` 校验，再按当前 `rev` 原子提交。用 `check` 提出检定，`offer` 提出临时操作。除检定确认外，待办选择按普通宣告处理。`perceive` 按现场传播。用 `bind` 持久增加可点的动作。完整例子见 [工具协议](docs/protocol.md) 和 [风车座钟](examples/clock.json)。
-
-新增时将通用规则放入 `server/`，渲染放入 `client/world/`，按钮与表现放入 `client/ui/`。模组专属条件、道具和遭遇优先放在作者源 `tools/death_house.py` 或独立扩展文件。修改作者源后运行 `python3 tools/death_house.py` 同步 JSON。把新动作的调用、前提和验证方式补在本文。重置现场用新桌名，保留动作实现和原桌。
+- 《死亡之屋》的画像、苹果、银叉、鹿角、狼头盔、弩矢和临时互动保留原编号。用 `world --id elder`、`world --id bench`、`world --id wolf2`、`world --id denfire`、`world --id locker` 读相关设计。可查各物件的 `show`、`feed`、`bite`、`decorate_hat`、`wear_hat`、`pry` 提示，核对玩家当前持有物。喂苹果后收回画布可用 `give` 和 `memory`，把画像举给某人看另选受众。孩子被扛走时查 `rose` 或 `thorn` 的处境和 `force_inside` 提示，分别决定反应、随行位置和谁察觉。`custom` 只读意图提示。
+- 隔门攻击先看两端位置和门。`{"verb":"flame","target":"shade"}` 只投豁免，是否打中、伤害与行动消耗由主持继续处理。休息、点灯、扑火、死亡豁免、拆画、取盔和治疗同理。需要任意新操作时可组合通用工具，按钮只在 `bind` 里留拟稿标签。
+- 特化用 `compose` 生成新模组，见[风车座钟](examples/clock.json)。改《死亡之屋》作者源 `tools/death_house.py` 后用 `python3 tools/death_house.py` 同步。临时桌验证新动作，再把调用、前提和验证补到这里。重置时保留实现和旧桌。
+- 缺画面用[引擎制作 Agent](skills/vesper-engine/SKILL.md)。`simulate @examples/wolf.json --actor p1` 在 gallery 试装，按当前人物指定最终 AC 和耗时。`examples/raven.json` 试挂动态造型，`examples/moths.json` 先把灯具目标换成当前编号。撤下用 `{"op":"visual","id":"lamp","key":"moths","design":null}`。交付只改画面。用 `python3 tools/agent_frames.py` 对照两种渲染器。
 
 ## 验证
 
-只在临时桌执行。每项操作都要在隔离存档重新结算。
+同屏仍用四个快捷席位，更多玩家可独立入桌。用 `python3 tools/web.py --only party --out /tmp/vesper-party` 验证十席的名单与交接。`test_network.py` 另验两位数席号的私信。多人可同时保有各自的检定票，确认时只核对自己的号码和签发版本。
 
-`./check --full` 一次执行下面的检查，还覆盖 `tools/peers.py` 的四进程交接、`tools/frame.py` 的副本渲染和 `test_pack.py` 的独立玩家工程启动。
+在独立桌或隔离副本中运行，别重置玩家存档。`./dm validate` 核对模组。`python3 -m unittest discover -s tests -p test_board.py` 检查当前棋盘、跨房、分席、实骰和重复请求。`test_agent.py`、`test_streaming.py`、`test_routing.py` 和 `test_network.py` 覆盖主 DM、对白、重试与玩家接口。`tools/replay/` 仅供离线重放旧团和生成历史画面，线上服务、自动主持、浏览器包都不得调用旧脚本。
 
-```sh
-./dm validate
-python3 -m unittest discover -s tests
-VESPER_LOOPBACK=1 python3 -m unittest discover -s tests
-tools/parse.sh
-tools/screens.sh --headless main4 reprise:routes bedroom:bag glass:inspect:mirror:focus battle:select:shade
-python3 tools/online.py --gl
-```
-
-`test_journey.py` 覆盖从村街走到地下再脱出、银叉、拆画、交接物件、狼头盔、实体骰和历史分支。`test_rules.py` 覆盖视角、容器分层、火势、死亡豁免、打断、策略与幂等。`test_zones.py` 覆盖云雾、专注与见证者。`test_director.py` 覆盖扩展和 Codex 边界。`test_shell.py` 检查启动器与主持命令。`test_network.py` 使用本机随机端口。`online.py` 自动建临时桌，驱动真实 Godot 控件执行多人流程。
-
-`test_agent.py` 检查主持工具、人物卡、隐私、检索、旧桌重试与后台交付。`python3 tools/agent_wire.py` 和 `python3 tools/agent_package.py` 用真实 Codex 进程与本机模拟模型验证协议和解压后续团。`python3 tools/agent_frames.py` 核对两种渲染器，`python3 tools/agent_clip.py` 可另存试装动画。真实模型试演使用虚构的临时团，会消耗桌主额度。仅在获得授权后，使用 `python3 tools/agent_live.py --real-codex`、`python3 tools/agent_continuity.py --real-codex --out 新测试目录` 或 `python3 tools/agent_dialogue.py --real-codex --archive dist/vesper-web-agent.zip --out 新测试目录`。
+`./check --full` 测 Godot 和四客户端。`./check --web --full` 测 Three.js 与打包，`python3 tools/mixed.py` 让两端同桌。渲染脚本会写 `.local/qa`，需要保留旧截图时在独立副本运行。`python3 tools/agent_wire.py` 和 `python3 tools/agent_package.py` 用真实 CLI 与本地模拟提供方。已获额度授权时才运行 `python3 tools/board_live.py --real-codex`，使用独立虚构桌检查分席、投骰、续判和物资记录。

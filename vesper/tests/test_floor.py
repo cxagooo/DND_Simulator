@@ -5,10 +5,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from server import layout
 from server.director import validate_world
-from server.game import Game
+from tools.replay.game import Game
 from server.store import DEFAULT, Table
 from server.world import load_module
-from server.bridge import context,rule_command
+from tools.replay.bridge import context,rule_command
 from server.primitives import RuleError, dist, Dice
 
 def game(start="foyer"):
@@ -204,28 +204,30 @@ class Floor(unittest.TestCase):
                 validate_world(g.s)
                 self.assertEqual(layout.host_layout(g,"annex")["origin"],[-2,-7])
 
-    def test_failed_walk_cannot_commit_a_partial_crossing(self):
+    def test_guide_unavailable_does_not_veto_direct_placement(self):
         with TemporaryDirectory() as base:
             t=Table(Path(base)/"table.sqlite")
             t.create(load_module(DEFAULT,"foyer"))
             seat=t.invite()
             t.join(seat)
-            t.act(seat,"open-gate",dict(verb="open",target="foyer_hall"))
+            t.direct([dict(op="edit",id="foyer_hall",set=dict(open=True))])
             before=t.state()
             blocked=dict(verb="move",room="hall",at=[7,4])
-            self.assertRaises(RuleError,t.preview,seat,blocked)
-            self.assertRaises(RuleError,t.act,seat,"blocked-walk",blocked)
+            self.assertIsNone(t.preview(seat,blocked)["cost"])
             self.assertEqual(t.state(),before)
+            t.direct([dict(op="relocate",id="p1",room="hall",at=[7,4])])
+            self.assertEqual(t.view(seat)["me"]["at"],[7,4])
+            before=t.state()
             self.assertRaisesRegex(RuleError,"过道",t.direct,[
                 dict(op="room",area=dict(id="wall",name="夹间",floor="一层",intro="空房。",
                                          size=[3,3],origin=[18,1]))])
             self.assertEqual(t.state(),before)
 
-    def test_fog_at_threshold_and_hidden_passage_block_disclosure(self):
+    def test_fog_is_a_marker_and_hidden_passage_stays_private(self):
         g=game()
         act(g,"open","foyer_hall")
         g.apply_ops([dict(op="zone",kind="fog",at=[4,7],radius=10,id="mist",room="hall")],g.player("p1"))
-        self.assertFalse(g.view("p1")["floorplan"]["links"])
+        self.assertTrue(g.view("p1")["floorplan"]["links"])
         g=game()
         g.player("p1").update(room="attic",visited=["attic"],at=[3,3])
         g.things["attic_helix"]["open"]=g.things["helix_attic"]["open"]=True

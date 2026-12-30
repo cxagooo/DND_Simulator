@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from server.bridge import context, dispatch, invoke, prompt, INSTRUCTIONS
+from tools.replay.bridge import context, dispatch, invoke, prompt, INSTRUCTIONS
 from server.game import Game
 from server.store import Table, DEFAULT, ROOT, dumps
 from server.voice import role_notes, style_text, VOICES
@@ -81,7 +81,7 @@ class Voice(unittest.TestCase):
             path=Path(args[args.index("--output-last-message")+1])
             path.write_text(dumps(dict(reply="她摇摇头。",ops_json="[]")))
             return subprocess.CompletedProcess(args,0)
-        with patch("server.bridge.subprocess.run",side_effect=record) as run:
+        with patch("tools.replay.bridge.subprocess.run",side_effect=record) as run:
             self.assertEqual(invoke(data,model="test-model",effort="xhigh")["reply"],"她摇摇头。")
             self.assertEqual(run.call_count,1)
 

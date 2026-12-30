@@ -9,7 +9,6 @@ from urllib.parse import parse_qs,urlsplit
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from server.render import engine
-from server.primitives import dist
 from server.store import ROOT
 from tools.web import example
 
@@ -26,7 +25,12 @@ def check():
         with subprocess.Popen(cmd,cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) as gd:
             try:
                 spec=dict(only="mixed",out=str(out),foyer=dict(authed=intro["url"]+"#seat="+first))
-                subprocess.run(["node","tools/web.cjs"],input=json.dumps(spec),text=True,check=True,cwd=ROOT,timeout=60)
+                web=subprocess.run(["node","tools/web.cjs"],input=json.dumps(spec),text=True,cwd=ROOT,timeout=60)
+                if web.returncode:
+                    if gd.poll() is None:
+                        gd.terminate()
+                    print(gd.communicate(timeout=6)[0],flush=True)
+                    web.check_returncode()
                 logs=gd.communicate(timeout=15)[0]
                 assert "MIXED PASS" in logs and "ERROR:" not in logs and gd.returncode==0,logs
                 print(logs)
@@ -38,8 +42,8 @@ def check():
         assert not state["things"]["hall_foyer"]["open"]
         players=[state["things"][k] for k in ("p1","p2")]
         assert all(p["room"]=="hall" for p in players)
-        # Closing a door walks the closer back to its threshold.
-        assert dist(players[0]["at"],state["things"]["hall_foyer"]["at"])==5
+        # Closing the door never moves the person who asked.
+        assert players[0]["at"]==[4,5]
         assert players[1]["at"]==[3,5]
         assert len(state["inbox"])==4 and all(q["state"]=="answered" for q in state["inbox"])
 

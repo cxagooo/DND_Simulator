@@ -38,10 +38,12 @@ def check(out):
     still(g,"routes","routes")
     g=Game(load_module(DEFAULT,"bedroom"),Dice(lambda n:n))
     g.add_player()
-    g.act("p1",dict(verb="inspect",target="mirror"))
+    g.apply_ops([dict(op="annotate",id="mirror",to="p1",text="镜框内缘刻着细纹。",variant="carved",focus="rim")])
     still(g,"mirror","inspect","mirror",yaw=8)
     still(g,"sheet","sheet")
     still(g,"bag","bag","elder")
+    g.act("p1",dict(verb="enter",target="bedroom_landing"))
+    still(g,"mirror-adjacent","inspect","mirror",yaw=8)
     assert modes==set(MODES)
 
 

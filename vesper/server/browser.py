@@ -13,7 +13,7 @@ import threading
 from urllib.parse import urlsplit, urlencode
 import webbrowser
 
-from . import lobby, session
+from . import layout, lobby, session
 from .primitives import require
 from .store import ROOT
 
@@ -76,7 +76,7 @@ def relief(table,token,target):
     return relief_for_view(table.view(token),target)
 
 def relief_for_view(view,target):
-    obj=next((e for e in view["here"]+view["bag"] if e["id"]==target),{})
+    obj=next((e for e in layout.projected(view,bag=True) if e["id"]==target),{})
     # The caller cannot select a variant or supply its own asset name.
     known={"carved":"mirror","masks":"banner.carving","flee":"banner.hunt",
            "lost":"banner.forest","grip":"door.dance","hinge":"cabinet.books.wide","bones":"statue.ivory"}
