@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import tempfile
 from .world import fields
+from . import bonuses, equipment
 from .layout import add, state_geometry
 
 
@@ -34,11 +35,19 @@ def transcript(events,things,pid=None):
         role=speech(event)
         if not role:
             continue
-        line=fields(event,"n t text")
+        line=fields(event,"n t text shared_by shared_name")
         line["speaker"]=role
         if role=="player":
             line["name"]=event.get("name") or things.get(event.get("actor"),{}).get("name","玩家")
         yield line
+
+
+def roster(world):
+    """Private travelling manifest. Preserve ownership instead of guessing a fate."""
+    keys=world.get("meta",{}).get("roster",[])
+    return {key:fields(world["things"][key],
+                       "name room at inside owner parent hp maximum effects resources removed dead count")
+            for key in keys if key in world["things"]}
 
 
 def resources(world):
@@ -48,13 +57,21 @@ def resources(world):
         p=world["things"][pid]
         card=fields(p,"name role level room at hp maximum base ac slots slot_max hd hd_left wrath wrath_max "
                       "arrows second equip worn armor weapon shield effects prone stable dead saves turn "
-                      "speed talents spells cantrips areas hit damage dc init con resources")
+                      "speed talents spells cantrips areas hit damage dc init con resources abilities "
+                      "attributes saving_throws trained expertise proficiency passive xp spell_attack ammo_label companion")
+        card["loadout"]=equipment.equipped(p,world["things"])
+        card["bonuses"]=bonuses.rows(world,p,card["loadout"])
+        if p.get("companion") in world["things"]:
+            card["companion_state"]=fields(world["things"][p["companion"]],"name hp maximum ac resources removed")
         card.update(map_at=add(origins[p["room"]],p["at"]),map_level=levels[p["room"]])
         card["notes"]=world.get("pages",{}).get(pid,{})
         card["bag"]=[fields(e,"id name count empty tag use lit") for e in world["things"].values()
                      if e.get("owner")==pid and not e.get("removed")]
         players[pid]=card
-    return dict(rev=world["rev"],title=world["title"],clock=world["clock"],players=players,trackers=world["fights"])
+    record=dict(rev=world["rev"],title=world["title"],clock=world["clock"],players=players,trackers=world["fights"])
+    if tracked:=roster(world):
+        record["roster"]=tracked
+    return record
 
 
 def write_atomic(path,content):

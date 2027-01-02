@@ -10,6 +10,7 @@ var h:int
 var style:String
 var walls={}
 var platforms=[]
+var land={}
 var water=false
 var grid:Node3D
 var outside:bool
@@ -22,6 +23,9 @@ func at(cell,size=[1,1])->Vector3:
 
 func elevation(cell):
     var y=.019 if water else .0
+    if land.has("profile"):
+        var z=int(cell[1])
+        y=(land.profile[z]+land.profile[z+1])*.5
     for zone in platforms:
         if cell[0]>=zone.at[0] and cell[0]<zone.at[0]+zone.size[0] and cell[1]>=zone.at[1] and cell[1]<zone.at[1]+zone.size[1]:
             y=maxf(y,zone.height)
@@ -50,6 +54,29 @@ func direction(e)->float:
 func choose(palette):
     return palette[rng.randi_range(0,palette.size()-1)]
 
+func landscape(base,marks):
+    var road=land.get("road",[0,0])
+    var line=land.get("profile",[])
+    for j in range(h):
+        var z=j-(h-1)*.5
+        var lo=0. if not line else float(line[j])
+        var hi=0. if not line else float(line[j+1])
+        var y=(lo+hi)*.5
+        var rx=atan(lo-hi)
+        var length=Vector2(1,lo-hi).length()
+        var lower=minf(lo,hi)
+        if lower>0:
+            base.box(0,lower*.5-.06,z,w,lower+.06,1,"97603d")
+        for i in range(w):
+            var colors=land.get("road_colors",land.colors) if i>=road[0] and i<road[1] else land.colors
+            var color=colors[(i*17+j*37+((i+j*13)*(i+5)%23))%colors.size()]
+            base.box(i-(w-1)*.5,y-.049*length,z,1.001,.1,length+.002,color,"plain",0.,rx)
+        for i in range(w+1):
+            marks.box(i-w*.5,y+.024,z,.012,.006,length,"62482f99","film",0.,rx)
+        marks.box(0,lo+.024,z-.5,w,.006,.012,"62482f99","film")
+        if j==h-1:
+            marks.box(0,hi+.024,z+.5,w,.006,.012,"62482f99","film")
+
 func build(root:Node3D,room:Dictionary,entities:Array):
     w=int(room.size[0])
     h=int(room.size[1])
@@ -58,13 +85,18 @@ func build(root:Node3D,room:Dictionary,entities:Array):
     outside=style=="street"
     stone=style in ["stone","crypt","terrace","street"]
     platforms=room.get("terrain",{}).get("platforms",[])
+    land=room.get("terrain",{}).get("land",{})
     water=room.get("terrain",{}).get("water",false)
     var base=K.new(root)
     base.box(0,-.30,0,w+.18,.37,h+.18,"201c20","wood")
     base.box(0,-.19,0,w+.24,.065,h+.24,"956939","metal")
     base.box(0,-.098,0,w+.18,.13,h+.18,"34262a","wood")
     base.box(0,-.433,0,w+.23,.066,h+.23,"553828","wood")
-    if stone:
+    grid=K.pivot(root)
+    var marks=K.new(grid)
+    if land:
+        landscape(base,marks)
+    elif stone:
         paving(base)
     else:
         parquet(base)
@@ -94,12 +126,11 @@ func build(root:Node3D,room:Dictionary,entities:Array):
                 for j in range(int(v)):
                     base.box(pos.x+i-(u-1)*.5,y*.922,pos.z+j-(v-1)*.5,.983,y*.156,.983,tint)
     base.flush()
-    grid=K.pivot(root)
-    var marks=K.new(grid)
-    for i in range(w+1):
-        marks.box(i-w*.5,.042,0,.009,.004,h,"efdbb87d","film")
-    for i in range(h+1):
-        marks.box(0,.042,i-h*.5,w,.004,.009,"efdbb87d","film")
+    if not land:
+        for i in range(w+1):
+            marks.box(i-w*.5,.042,0,.009,.004,h,"efdbb87d","film")
+        for i in range(h+1):
+            marks.box(0,.042,i-h*.5,w,.004,.009,"efdbb87d","film")
     for p in platforms:
         var loc=at(p.at,p.size)
         for i in range(int(p.size[0])+1):
@@ -108,7 +139,7 @@ func build(root:Node3D,room:Dictionary,entities:Array):
             marks.box(loc.x,p.height+.022,loc.z+j-p.size[1]*.5,p.size[0],.004,.009,"efdbb87d","film")
     marks.flush()
     grid.visible=false
-    if outside:
+    if outside or land:
         return
     for dir in SIDES:
         var width=w if dir in ["N","S"] else h

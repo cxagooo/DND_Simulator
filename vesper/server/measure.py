@@ -3,6 +3,7 @@ from collections import deque
 from math import hypot
 
 from . import layout
+from .scenery import elevation
 from .primitives import dist, footprint, in_room, integer, neighbors, point, require
 from .zones import cuts
 
@@ -26,7 +27,10 @@ def locate(g, room, at, map_at=None, level=None, *, plan=None):
         require(len(matches)==1,"请指定楼层和房间内的地图坐标")
         room,at=matches[0]
     require(room in g.rooms and in_room(g.rooms[room],point(at)),"坐标不在房间内")
-    return dict(room=room,at=list(at),level=levels[room],map_at=layout.add(origins[room],at))
+    result=dict(room=room,at=list(at),level=levels[room],map_at=layout.add(origins[room],at))
+    if g.rooms[room].get("terrain",{}).get("land"):
+        result["ground_ft"]=5*elevation(g.rooms[room],at)
+    return result
 
 
 def marker(g, obj, plan=None):
@@ -55,8 +59,13 @@ def relative(a,b):
     sa=a.get("size",(1,1))
     sb=b.get("size",(1,1))
     x,y=zip(*(interval(a["map_at"][i],sa[i],b["map_at"][i],sb[i]) for i in range(2)))
-    return dict(same_level=True,grid_ft=dist(x,y),straight_ft=round(5*hypot(y[0]-x[0],y[1]-x[1]),2),
+    horizontal=5*hypot(y[0]-x[0],y[1]-x[1])
+    result=dict(same_level=True,grid_ft=dist(x,y),straight_ft=round(horizontal,2),
                 delta=[y[0]-x[0],y[1]-x[1]],segment=[list(x),list(y)])
+    if "ground_ft" in a and "ground_ft" in b:
+        rise=b["ground_ft"]-a["ground_ft"]
+        result.update(rise_ft=rise,spatial_ft=round(hypot(horizontal,rise),2))
+    return result
 
 
 def nearby(g,key,radius=None,*,plan=None):

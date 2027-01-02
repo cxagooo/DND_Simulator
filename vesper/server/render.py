@@ -9,7 +9,7 @@ from . import layout
 from .primitives import RuleError, require, integer
 from .store import ROOT, dumps
 
-MODES=("board","inspect","doorway","bag","map","routes","sheet")
+MODES=("board","inspect","doorway","bag","map","routes","sheet","equipment")
 
 def engine():
     exe=os.getenv("GODOT_BIN")
@@ -26,7 +26,7 @@ def settings(view,args):
     if mode=="doorway":
         require(any(e["id"]==target and e.get("outlook") for e in view["here"]),"本席没有这扇门的预览")
     elif target or mode=="inspect":
-        pieces=view["bag"] if mode=="bag" else layout.projected(view,bag=mode=="inspect")
+        pieces=view["bag"] if mode in ("bag","equipment") else layout.projected(view,bag=mode=="inspect")
         require(any(e["id"]==target for e in pieces),"这个目标不在本席画面内")
     opts=dict(mode=mode,target=target)
     for name in ("grid","labels"):

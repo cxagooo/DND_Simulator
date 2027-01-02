@@ -36,7 +36,7 @@ ABILITIES={
 VERBS={
     "move":"at, room? or map_at, level?", "approach":"target (suggested path to a neighbouring cell)",
     "open":"target (change leaf only)", "close":"target", "enter":"target, at? (paired threshold)",
-    "take":"target", "drop":"target, at?", "give":"target, to", "equip":"target", "unequip":"",
+    "take":"target", "drop":"target, at?", "give":"target, to, count? (from actor's bag)", "equip":"target", "unequip":"",
     "roll":"expr, mode?, to? (default actor)", "answer":"ticket?, choice, reported?:[d20,...]",
     "cancel":"ticket?", "pin":"at", "stand":"", "end":"clear active marker only",
     "attack":"target, expr?, mode? (attack roll only)", "shoot":"target, expr?, mode? (attack roll only)",
@@ -48,12 +48,14 @@ VERBS={
 # These fields participate in references or private projections. They have
 # dedicated operations so swapping two pawns can never swap the actual seats.
 STRUCTURAL={"id","room","at","inside","owner","removed","parent","socket","pair","display",
-            "visited","crossings","known","observed","tried"}
+            "visited","crossings","known","observed","tried","gear_slots","known_sources","source_profile","shield_marker"}
 
 
 ANIMATIONS=("attack","slash","miss","shoot","flame","bolt","spark","missile","water","heal")
 OPS={
+    "formation":"key, ids:[explicit free-standing piece ids]. Reposition only those pieces at meta.formations[key] marks, preserving state",
     "edit":"id, set:{...} any piece incl. PC. Structural fields use relocate/give/store/attach/link/remove",
+    "loadout":"id:player, slots?:{head/neck/body/back/hands/waist/feet/charm/ring1/ring2/main/off:item_id or null to clear}, sources?:{ac/hit/init/dc/spell_attack/属性名/技能名/力量豁免:{known label or @item_id:signed number}}. Patch changed slots only. Set actual totals separately via stat in same batch",
     "stat":"id, set:{hp,slots,dead,prone,turn,...} same as edit. No inferred changes",
     "resource":"id, key (free text), value:number|string|null OR delta:number. Custom counters on card",
     "effect":"id, key, value (null removes). Conditions are labels",
@@ -61,7 +63,7 @@ OPS={
     "flag":"key, value", "ended":"value:bool (display only)",
     "relocate":"id, room?, at:[x,z] OR level?, map_at:[x,z]. No path check, stacking allowed",
     "route":"id, at?, room?, map_at?, path?:local cells OR map_path?:global cells for animation, animate?:also show to seats displaying entire line",
-    "give":"id, to:player|npc|foe", "store":"id, to:container or other piece",
+    "give":"id, to:player|npc|foe, count?:positive quantity from owner (default $actor). Partial stacks split automatically. Omit count for a whole object without an ownership check", "store":"id, to:container or other piece",
     "grant":"to:owner, entity:{id,name,model,...}", "attach":"id, to:piece, socket", "detach":"id, room, at",
     "spawn":"entity:{id,name,model?,room,at,...}", "remove":"id", "restore":"id, room?, at?",
     "room":"area:{id,name,size,theme?,floor?,map_level?,origin?:[x,z],...}", "set_room":"id, set:{...}",

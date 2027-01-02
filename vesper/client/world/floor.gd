@@ -84,7 +84,7 @@ func build_section(board,r,doors):
         K.lamp(root,Vector3(1.861,1.451,-1.628),Color("ffba6c"),1.74,4.211)
         K.lamp(root,Vector3(-2.16,1.46,2.685),Color("f7b374"),1.19,3.631)
         mist(root)
-    else:
+    elif not part.land:
         K.lamp(root,Vector3(-part.w*.22,1.89,part.h*.21),Color("ffb469"),.91,4.15)
         K.lamp(root,Vector3(part.w*.21,1.82,-part.h*.28),Color("92c0d9"),.76,4.12)
     if r.get("fog",0)>0:
@@ -215,11 +215,22 @@ func pick(origin,ray,primary):
         var section=sections[name]
         var h=section.house
         var hit=pos
+        if h.land.has("profile"):
+            hit=null
+            var line=h.land.profile
+            for j in range(h.h):
+                var edge=h.origin.z-h.h*.5+j
+                var normal=Vector3(0,1,line[j]-line[j+1]).normalized()
+                var point=Plane(normal,Vector3(0,line[j],edge)).intersects_ray(origin,ray)
+                if point!=null and point.z>=edge and point.z<edge+1 and (hit==null or point.y>hit.y):
+                    hit=point
         for platform in h.platforms:
             var raised=Plane(Vector3.UP,float(platform.height)).intersects_ray(origin,ray)
             var ctr=h.at(platform.at,platform.size)
             if raised!=null and absf(raised.x-ctr.x)<=float(platform.size[0])*.5 and absf(raised.z-ctr.z)<=float(platform.size[1])*.5:
                 hit=raised
+        if hit==null:
+            continue
         var at=[floori(hit.x-h.origin.x+h.w*.5),floori(hit.z-h.origin.z+h.h*.5)]
         if at[0]>=0 and at[0]<h.w and at[1]>=0 and at[1]<h.h and at not in section.info.get("void",[]):
             if origin.distance_to(hit)<closest:

@@ -61,8 +61,46 @@ def validate_parts(parts):
     require(sum(p["shape"]=="light" for p in parts)<=3 and sum(p["shape"]=="model" for p in parts)<=14,
             "一次组合最多 3 盏灯和 14 个整件模型")
 
+def validate_land(room):
+    """Outdoor boards may specify a linear cross-section at row boundaries."""
+    land=room.get("terrain",{}).get("land")
+    if land is None:
+        return
+    require(isinstance(land,dict),"地貌需要字段表")
+    for key in ("colors","road_colors"):
+        palette=land.get(key,land.get("colors"))
+        require(isinstance(palette,list) and 1<=len(palette)<=16,"地表需要 1 至 16 个色号")
+        for tint in palette:
+            color(tint)
+    w,h=room["size"]
+    if "road" in land:
+        a,b=land["road"]
+        integer(a,0,w-1)
+        integer(b,a+1,w)
+    if "profile" in land:
+        heights=land["profile"]
+        require(isinstance(heights,list) and len(heights)==h+1,"需要每行两端的标高，相邻行共享边界")
+        for y in heights:
+            number(y,0,30)
+    number(land.get("skyline",3),1,40)
+    number(land.get("pitch",38),18,83)
+    require(land.get("up","N") in ("N","E","S","W"),"请指定图纸上方的方位")
+
+def elevation(room,at):
+    terrain=room.get("terrain",{})
+    profile=terrain.get("land",{}).get("profile")
+    x,z=at
+    height=(profile[z]+profile[z+1])/2 if profile else 0
+    for p in terrain.get("platforms",[]):
+        if all(a<=i<a+n for a,i,n in zip(p["at"],(x,z),p["size"])):
+            height=max(height,p["height"])
+    return height
+
 def validate_art(e):
-    if e["model"]=="assembly":
+    if "pick_box" in e:
+        vector(e["pick_box"]["at"],-16,16)
+        vector(e["pick_box"]["size"],.001,32)
+    if e["model"]=="assembly" and not e.get("layers"):
         validate_parts(e.get("parts",[]))
     elif "parts" in e:
         validate_parts(e["parts"])

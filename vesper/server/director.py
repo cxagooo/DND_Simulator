@@ -1,10 +1,10 @@
 """Board storage checks. Validate references and renderer shapes, never adjudicate the fiction."""
 from copy import deepcopy
 import json
-from . import appearance, audience, layout
+from . import appearance, audience, equipment, layout
 from .catalog import MODELS, OPS, ANIMATIONS, STRUCTURAL
 from .measure import locate
-from .scenery import validate_art, validate_parts, number, color
+from .scenery import validate_art, validate_parts, validate_land, number, color
 from .zones import validate_zone
 from .primitives import RuleError, require, footprint, ident, in_room, integer, point, string
 
@@ -27,8 +27,9 @@ def validate_world(s):
         number(r.get("angle",0),-360,360)
         if "tint" in r:
             color(r["tint"])
+        validate_land(r)
         for land in r.get("terrain",{}).get("platforms",[]):
-            number(land["height"],.05,3.)
+            number(land["height"],.05,30.)
             point(land["at"])
             for axis in point(land["size"]):
                 integer(axis,1,60)
@@ -50,6 +51,8 @@ def validate_world(s):
         string(e["name"],80)
         require(e.get("model") in MODELS,"未知模型 "+str(e.get("model")))
         require(e["kind"] in ("foe","npc","prop","container","item","player","door"),"未知种类")
+        if "gear_slot" in e:
+            require(isinstance(e["gear_slot"],str) and e["gear_slot"] in equipment.SLOTS,"未知装备部位")
         if "desc" in e:
             string(e["desc"],1800)
         require(isinstance(e.get("effects",{}),dict),"效果标记应为字段表")
@@ -64,6 +67,7 @@ def validate_world(s):
                 integer(e[attr],-999999,999999)
         if e["kind"]=="player":
             require(key in s["players"] and not e.get("owner") and not e.get("inside"),"席位必须保留地图坐标")
+            equipment.validate(e,s["things"])
             for prop in ("equip","worn","armor"):
                 if e.get(prop):
                     obj=s["things"].get(e[prop],{})
@@ -162,6 +166,7 @@ class Director:
         # Preserve scale, orientation, footprint and hidden state when repositioning.
         owner=self.things.get(e.get("owner"))
         if owner:
+            equipment.release(owner,e,self.things)
             if owner.get("equip")==e["id"]:
                 owner["equip"]=""
             if owner.get("worn")==e["id"]:
@@ -170,6 +175,41 @@ class Director:
                 appearance.remove_armor(owner,adjust_ac=False)
         for attr in ("owner","room","at","inside","parent","socket"):
             e.pop(attr,None)
+
+    def give_count(self,item,recipient,owner,count):
+        """Move a checked quantity. A partial handoff leaves the original equipped."""
+        require(owner and item.get("owner")==owner,"交出人已不持有这件物品")
+        require(recipient["kind"] in ("player","npc","foe") and recipient["id"]!=owner,
+                "请指定另一名接收人")
+        available=integer(item.get("count",1),1,999999)
+        amount=integer(count,1,available)
+        if amount==available:
+            self.detach_location(item)
+            item["owner"]=recipient["id"]
+            return
+        key=item["id"]
+        require(item["kind"] in ("item","prop") and not any(
+            not obj.get("removed") and key in (obj.get("inside"),obj.get("owner"),obj.get("parent"))
+            for obj in self.things.values()),"有内容物或独立身份的物件不能拆分")
+        # Only combine plain, identical supplies. Never infer equivalence from
+        # their names or disclose an unidentified enchantment via auto-stacking.
+        plain={"id","owner","count","name","model","kind","desc","use","tag"}
+        if item.keys()<=plain:
+            for other in self.bag(recipient["id"]):
+                if ("count" in other and 0<other["count"]<=999999-amount and
+                        other==dict(item,id=other["id"],owner=recipient["id"],count=other["count"])):
+                    other["count"]+=amount
+                    item["count"]=available-amount
+                    return
+        index=1
+        while True:
+            suffix="_part"+str(index)
+            split=key[:48-len(suffix)]+suffix
+            if split not in self.things and split not in self.rooms:
+                break
+            index+=1
+        self.things[split]=dict(deepcopy(item),id=split,count=amount,owner=recipient["id"])
+        item["count"]=available-amount
 
     def relocate(self,e,o,room):
         old=e.get("room")
@@ -321,6 +361,8 @@ class Director:
                 e=self.piece(key)
             if k in ("design","visual","fit","toggle_armor"):
                 appearance.changes(self,k,o,e,key,to)
+            elif k=="loadout":
+                equipment.change(self,self.player(key),o)
             elif k=="page":
                 require(key=="gm" or key in self.players,"找不到笔记或人物卡")
                 section=string(o["key"],80)
@@ -385,11 +427,28 @@ class Director:
                     commands[name]=o["command"]
                 else:
                     commands.pop(name,None)
+            elif k=="formation":
+                # Only explicit miniatures. Never recreate losses or unpack cargo.
+                plan=self.s["meta"].get("formations",{}).get(o["key"])
+                require(plan and plan["room"] in self.rooms,"没有这组预设站位")
+                ids=o["ids"]
+                require(isinstance(ids,list) and 0<len(ids)<=400 and len(set(ids))==len(ids),"请逐一指定不重复的棋子")
+                for tag in ids:
+                    obj=self.piece(tag)
+                    require(obj.get("room") and not obj.get("parent"),"只移动独立棋子 · "+tag)
+                    mark=plan["marks"].get(tag)
+                    require(mark,"预设没有此棋子 · "+tag)
+                    self.relocate(obj,{"at":mark[:2]},plan["room"])
+                    if len(mark)>2:
+                        obj["yaw"]=mark[2]
             elif k in ("route","relocate","detach"):
                 self.relocate(e,o,room)
             elif k in ("give","store","attach"):
                 require(e["kind"]!="player" and not e.get("pair") and key!=to,"席位或双向门请先处理位置或链接")
                 parent=self.piece(to)
+                if k=="give" and "count" in o:
+                    self.give_count(e,parent,ref(o.get("owner",p and p["id"])),o["count"])
+                    continue
                 self.detach_location(e)
                 if k=="attach":
                     e.update(room=parent["room"],at=parent["at"][:],parent=to,socket=ident(o["socket"]))

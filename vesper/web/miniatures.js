@@ -12,18 +12,41 @@ export function group(parent,position,yaw=0) {
   return g;
 }
 const assets={}, models=new Map(), surfaces=new Map(), colors=new Map();
-const texLoader=new T.TextureLoader();
-export async function library() {
-  const response=await fetch('/library.json');
-  if (!response.ok) throw new Error('模型库加载失败，请检查安装目录。');
-  Object.assign(assets,await response.json());
-  await Promise.all(['rug','ancestor','family'].map(async name=>{
-    const tex=await texLoader.loadAsync('/art/'+name+'.png');
-    tex.anisotropy=4;
-    tex.colorSpace=T.SRGBColorSpace;
-    models.set('art:'+name,tex);
-  }));
-  return Object.keys(assets).length;
+const texLoader=new T.TextureLoader(),pictures=new Map();
+let redraw;
+export async function library(onTexture) {
+  redraw=onTexture;
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),25000);
+  try{
+    const response=await fetch('/library.json',{signal:abort.signal});
+    if(!response.ok)throw new Error();
+    Object.assign(assets,await response.json());
+    return Object.keys(assets).length;
+  }catch{
+    throw new Error('模型库下载中断，请检查连接后重新加载。');
+  }finally{clearTimeout(timer);}
+}
+
+// Only a visible picture needs a texture. Seat selection and play never wait for it.
+function picture(material,name){
+  if(!['rug','ancestor','family'].includes(name))return;
+  if(!pictures.has(name)){
+    const load=()=>texLoader.loadAsync('/art/'+name+'.png');
+    pictures.set(name,load().catch(load).then(tex=>{
+      tex.anisotropy=4;
+      tex.colorSpace=T.SRGBColorSpace;
+      return tex;
+    }).catch(()=>null));
+  }
+  pictures.get(name).then(tex=>{
+    if(!tex)return;
+    material.map=tex;
+    material.needsUpdate=true;
+    redraw?.();
+  });
+}
+export function picturesReady(){
+  return Promise.all(pictures.values());
 }
 const colorOf=value=>{
   if (value.isColor) return value;
@@ -95,7 +118,7 @@ function surface(mt,opacity=1) {
     m=new T.MeshPhongMaterial({shininess:mt==='metal'?32:6,
       specular:mt==='metal'?0x92815c:mt==='wood'?0x17100b:0x0e0c09});
     if (mt.startsWith('art:')) {
-      m.map=models.get(mt)||null;
+      picture(m,mt.slice(4));
       m.side=T.DoubleSide;
     }
     if (mt==='wood') {

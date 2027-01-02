@@ -64,6 +64,26 @@ function grid(b,x,y,z,w,h) {
   for(let i=0;i<=h;i++)b.box(x,y,z+i-h*.5,w,.005,.014,'efdbb883','film');
 }
 
+// The profile is sampled on shared row edges. Grid, picking and miniatures
+// use the same linear interpolation on each strip of terrain.
+function landscape(b,marks,land,w,h){
+  const [west,east]=land.road||[0,0],line=land.profile;
+  for(let j=0;j<h;j++){
+    const z=j-(h-1)*.5,lo=line?.[j]??0,hi=line?.[j+1]??0;
+    const y=(lo+hi)*.5,rx=Math.atan(lo-hi),length=Math.hypot(1,lo-hi);
+    const base=Math.min(lo,hi);
+    if(base>0)b.box(0,base*.5-.06,z,w,base+.06,1,'97603d');
+    for(let i=0;i<w;i++){
+      const colors=i>=west&&i<east?land.road_colors||land.colors:land.colors;
+      const color=colors[(i*17+j*37+((i+j*13)*(i+5)%23))%colors.length];
+      b.box(i-(w-1)*.5,y-.049*length,z,1.001,.1,length+.002,color,'plain',0,rx);
+    }
+    for(let i=0;i<=w;i++)marks.box(i-w*.5,y+.024,z,.012,.006,length,'62482f99','film',0,rx);
+    marks.box(0,lo+.024,z-.5,w,.006,.012,'62482f99','film');
+    if(j===h-1)marks.box(0,hi+.024,z+.5,w,.006,.012,'62482f99','film');
+  }
+}
+
 class Section {
   constructor(board,room,doors,signature){
     this.info=room;
@@ -72,13 +92,16 @@ class Section {
     this.w=w; this.h=h;
     this.stone=['stone','crypt','street','terrace'].includes(style);
     this.outside=style==='street';
+    this.land=room.terrain?.land;
     this.platforms=room.terrain?.platforms||[];
     this.root=group(board,center(room));
     this.walls={}; this.decor=[]; this.interior=new Set();
     const b=new Batch(),random=seeded(room.id);
     for(const [y,d,size,color,metal] of [[-.3,.37,.18,'201c20'],[-.19,.065,.24,'956939',true],[-.098,.13,.18,'34262a'],[-.433,.066,.23,'553828']])
       b.box(0,y,0,w+size,d,h+size,color,metal?'metal':'wood');
-    if(this.stone)cobbles(b,w,h,random,style);
+    const marks=new Batch();
+    if(this.land)landscape(b,marks,this.land,w,h);
+    else if(this.stone)cobbles(b,w,h,random,style);
     else hardwood(b,w,h,random,['dust','attic'].includes(style));
     for(const i of sides)for(const j of sides){
       const x=i*(w/2-.045),z=j*(h/2-.045);
@@ -86,8 +109,7 @@ class Section {
       b.primitive('c_8_1_1',V(x,-.053,z),V(.16,.098,.16),'b38952','metal');
       b.primitive('c_8_1_0.68',V(x,-.537,z),V(.165,.14,.165),'6c4733','wood');
     }
-    const marks=new Batch();
-    grid(marks,0,.042,0,w,h);
+    if(!this.land)grid(marks,0,.042,0,w,h);
     if(room.terrain?.water)b.primitive('quad',V(0,.032,0),V(w,h,1),'55827f','water',0,-Math.PI/2);
     for(const platform of this.platforms) {
       const [u,v]=platform.size,y=platform.height;
@@ -108,7 +130,7 @@ class Section {
     b.flush(this.root);
     this.grid=group(this.root);
     marks.flush(this.grid);
-    if(!this.outside)for(const dir in wallAngles)this.wall(dir,doors,style);
+    if(!this.outside&&!this.land)for(const dir in wallAngles)this.wall(dir,doors,style);
     for(const d of room.decor||[]){
       const at=this.place(d).sub(this.root.position);
       const item=group(this.root,at,angle(d));
@@ -134,6 +156,8 @@ class Section {
   }
   at(xz,size=[1,1]){
     const pos=cell(this.info.origin).add(cell(xz)).add(V((size[0]-1)/2,0,(size[1]-1)/2));
+    const profile=this.land?.profile,z=xz[1];
+    if(profile)pos.y=(profile[z]+profile[z+1])*.5;
     if(this.info.terrain?.water)pos.y=.022;
     for(const p of this.platforms)if(xz.every((x,i)=>x>=p.at[i]&&x<p.at[i]+p.size[i]))pos.y=Math.max(pos.y,p.height);
     return pos;
@@ -286,11 +310,23 @@ export class Board {
     let nearest=Infinity,hit=null;
     for(const [room,sec] of this.sections){
       let point=p;
+      const profile=sec.land?.profile;
+      if(profile){
+        point=null;
+        for(let j=0;j<sec.h;j++){
+          const edge=sec.info.origin[1]+j-.5;
+          const normal=V(0,1,profile[j]-profile[j+1]).normalize();
+          const strip=new T.Plane().setFromNormalAndCoplanarPoint(normal,V(0,profile[j],edge));
+          const hit=ray.intersectPlane(strip,V());
+          if(hit&&hit.z>=edge&&hit.z<edge+1&&(!point||hit.y>point.y))point=hit;
+        }
+      }
       for(const zone of sec.platforms) {
         plane.constant=-zone.height;
         const elevated=ray.intersectPlane(plane,V()),at=sec.at(zone.at,zone.size);
         if(elevated&&Math.abs(elevated.x-at.x)<=zone.size[0]/2&&Math.abs(elevated.z-at.z)<=zone.size[1]/2)point=elevated;
       }
+      if(!point)continue;
       const [x,z]=sec.info.origin,at=[Math.floor(point.x-x+.5),Math.floor(point.z-z+.5)];
       if(at.some((v,i)=>v<0||v>=sec.info.size[i]))continue;
       if(sec.info.void?.some(v=>v[0]===at[0]&&v[1]===at[1]))continue;

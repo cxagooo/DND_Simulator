@@ -4,6 +4,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from server.store import DEFAULT, ROOT
 from tools.replay.game import Game
+from server.game import Game as Board
 from server.world import load_module
 from server.primitives import Dice
 from server.catalog import MODELS
@@ -15,6 +16,18 @@ for level,view in boards():
     (out/("level_"+level+".json")).write_text(json.dumps(view,ensure_ascii=False))
 def save(g,key):
     (out/(key+".json")).write_text(json.dumps(g.view("p1"),ensure_ascii=False))
+road=Board(load_module(ROOT/"modules"/"black_road.json"))
+road.add_player()
+save(road,"gear")
+road.add_player(role=1)
+save(road,"transfer")
+road.add_player(role=2)
+for pid in road.players:
+    (out/("quick_"+pid+".json")).write_text(json.dumps(road.view(pid),ensure_ascii=False))
+
+road.apply_ops([dict(op="give",id="p1_g3",to="p2")])
+save(road,"quick_without_spears")
+
 def example(g,words,cmd,reply):
     # Reproduce pre-board scenes for historical screenshots.
     g.declare("p1",words)

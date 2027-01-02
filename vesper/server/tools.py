@@ -19,7 +19,7 @@ def validate(path):
     for name in module["starts"]:
         g=Game(load_module(path,name))
         validate_world(g.s)
-        for i in range(4):
+        for i in range(len(g.roles)):
             pid=g.add_player(role=i)
             g.view(pid)
         validate_world(g.s)
@@ -62,7 +62,10 @@ def host_call(table,tool,args,*,request_id=None):
     if tool=="sync":
         return table.sync_records()
     if tool=="catalog":
-        return catalog()
+        result=catalog()
+        if table.path.is_file():
+            result["roles"]=[r["role"] for r in Game(table.state()).roles]
+        return result
     if tool=="journal":
         return table.history(args.get("after",0),args.get("player"),args.get("limit",100))
     if tool=="recap":
@@ -151,7 +154,7 @@ METHODS={
     "status":("主持概览，包括版本、站位、待骰与回合",{},[]),
     "view":("只读一名玩家当前的棋盘画面",{"player":S},["player"]),
     "frame":("独立渲染一名玩家的视角，含本席私有信息。可在副本试摆 ops。返回 PNG",
-             {"player":S,"mode":{"type":"string","enum":["board","inspect","doorway","map","routes","bag","sheet"]},
+             {"player":S,"mode":{"type":"string","enum":["board","inspect","doorway","map","routes","bag","sheet","equipment"]},
               "renderer":{"type":"string","enum":["godot","web"]},
               "target":S,"yaw":I,"grid":{"type":"boolean"},"labels":{"type":"boolean"},"ops":A},["player"]),
     "world":("主持私有信息。按 id 查事物或按 room 查场景，不传则列地点",{"id":S,"room":S},[]),
@@ -238,7 +241,7 @@ def compose(base,operations,destination):
         require(all(key in g.things and not g.things[key].get("removed") for key in start.get("carry",[])),"请先移除开局中的携带引用")
     for name in module["starts"]:
         table=Game(blank(module,name))
-        for i in range(4):
+        for i in range(len(table.roles)):
             table.add_player(role=i)
         validate_world(table.s)
     with file.open("x",encoding="utf-8") as fp:

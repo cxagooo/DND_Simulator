@@ -179,6 +179,8 @@ func home(snap=false):
     if snap:
         yaw=aim_yaw
     pitch=.57 if house.outside else .603
+    if house.land.has("pitch"):
+        pitch=deg_to_rad(float(house.land.pitch))
     frame_rooms(true)
     zoom_aim=1.
     if snap:
@@ -194,6 +196,8 @@ func frame_rooms(snap=false):
     if stage.sections.size()>4:
         delta=delta.limit_length(maxf(house.w,house.h)*.58)
     var aim=house.origin+delta+Vector3.UP*(2.24 if house.outside and not stage.outside_open else .978)
+    if house.land.has("skyline"):
+        aim.y=house.land.skyline*.5
     framing=clampf((span.x+span.z)/float(house.w+house.h),1.,1.61)
     if snap:
         target=aim
@@ -207,6 +211,8 @@ func fitted()->float:
     var r=absf(cos(yaw))
     var bx=house.w*r+house.h*l
     var by=(house.h*r+house.w*l)*sin(pitch)+cos(pitch)*(2.76 if not house.outside else 4.28)
+    if house.land.has("skyline"):
+        by=(house.h*r+house.w*l)*sin(pitch)+cos(pitch)*house.land.skyline
     if house.outside:
         bx=8.23*r+10.67*l
         by=(10.65*r+8.1*l)*sin(pitch)+4.319
@@ -218,7 +224,7 @@ func fitted()->float:
         var fit=1.
         for section in stage.sections.values():
             var owner=section.house
-            var height=5.6 if owner.outside else 2.71
+            var height=owner.land.get("skyline",5.6 if owner.outside else 2.71)
             var d=owner.origin+Vector3.UP*(height*.5)-mid
             var radii=Vector3(owner.w,height,owner.h)*.5
             var width=absf(d.dot(right))+radii.dot(right.abs())
@@ -505,6 +511,10 @@ func update_view(state):
                     old.queue_free()
                     rings.erase(e.id)
             if e.id in routes and old and not changed:
+                if e.has("size"):
+                    var shift=Vector3((e.size[0]-1)*.5,0,(e.size[1]-1)*.5)
+                    for index in range(routes[e.id].size()):
+                        routes[e.id][index]+=shift
                 routes[e.id][-1]=stage.room_for(e,area.id).place(e)
                 animate_path(e.id,routes[e.id])
             elif remake or crossed or e.at!=prior.get("at",[]) or e.get("room","")!=prior.get("room","") or e.get("parent") or e.get("wall")!=prior.get("wall") or e.get("yaw")!=prior.get("yaw"):
@@ -564,6 +574,10 @@ func pick(screen:Vector2)->Dictionary:
         var art=nodes[id].get_node("Art")
         var tx=art.global_transform.affine_inverse()
         var bb:AABB=nodes[id].get_meta("hit")
+        if records[id].has("pick_box"):
+            var region=records[id].pick_box
+            var extents=K.vec(region.size)
+            bb=AABB(K.vec(region.at)-extents*.5,extents)
         var local=bb.grow(.059).intersects_ray(tx*origin,tx.basis*dir)
         if local!=null:
             var d=origin.distance_to(art.global_transform*local)

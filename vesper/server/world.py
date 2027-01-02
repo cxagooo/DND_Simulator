@@ -3,7 +3,7 @@ from copy import deepcopy
 import json
 import secrets
 from pathlib import Path
-from . import layout
+from . import bonuses, equipment, layout, shortcuts
 
 from .primitives import (Dice, RuleError, clear_line, dist, distance, footprint, ident,
                          integer, parse_roll, point, require, string)
@@ -27,9 +27,11 @@ def blank(module, start=None):
                start=entry,start_id=start or module.get("default","main"),origin=module.get("id","custom"),players=[],events=[],fights={},pending={},
                inbox=[],flags={**module.get("flags",{}),**entry.get("flags",{})},
                memory=module.get("memory",{}),vote={},ended=False,meta=module.get("meta",{}))
-    for k in ("zones","designs","pages"):
+    for k in ("zones","designs","pages","roles"):
         if k in module:
             world[k]=module[k]
+    if "roles" in world:
+        require(isinstance(world["roles"],list) and 1<=len(world["roles"])<=4,"需要一至四张预设人物卡")
     for key,changes in entry.get("patch",{}).items():
         for attr,value in changes.items():
             if value is None:
@@ -54,6 +56,11 @@ def render_time(seconds):
 def fields(item, keys):
     return {k:item[k] for k in keys.split() if k in item}
 
+def role_choices(source):
+    """Public menu entries come from the templates, never the live seats."""
+    keys="name role level portrait" if "roles" in source else "role"
+    return [fields(card,keys) for card in source.get("roles",ROLES)]
+
 class World:
     def __init__(self, state, dice=None):
         self.s=state
@@ -61,6 +68,7 @@ class World:
         self.rooms=state["rooms"]
         self.things=state["things"]
         self.players=state["players"]
+        self.roles=state.get("roles",ROLES)
         self.events=[]
         self.fx=[]
         self.answer={}
@@ -116,9 +124,10 @@ class World:
         return any(clear_line(src["at"],cell,opaque) and (through_mist or not self.hazy(src["room"],src["at"],cell))
                    for cell in (footprint(obj) if cells is None else cells))
 
-    def free_at(self,room,at,exclude="",adjacent=False):
+    def free_at(self,room,at,exclude="",adjacent=False,reserved=()):
         require(room in self.rooms,"地点不存在")
         occ=self.block(room,exclude)
+        occ.update(reserved)
         r=self.rooms[room]
         choices=[(dist(at,[x,z]), (x-at[0])**2+(z-at[1])**2, abs(2*x-r["size"][0]+1)+abs(2*z-r["size"][1]+1),z,x) for z in range(r["size"][1]) for x in range(r["size"][0])
                  if (x,z) not in occ and (not adjacent or dist(at,[x,z])==5)]
@@ -156,7 +165,11 @@ class World:
         idx=len(self.players)
         pid=f"p{idx+1}"
         require(pid not in self.things,"模组占用了玩家编号")
-        p=deepcopy(ROLES[integer(role,0,len(ROLES)-1)])
+        role=integer(role,0,len(self.roles)-1)
+        p=deepcopy(self.roles[role])
+        gear_list=p.pop("gear",[])
+        notes=p.pop("notes",{})
+        companion=p.pop("companion",None)
         name=string(name,12) if name else p["name"]
         taken={x["name"] for x in self.party()}
         if name in taken and name==p["name"]:
@@ -165,21 +178,33 @@ class World:
                 suffix+=1
             name=f"{p['name']}·{suffix}"
         require(name not in taken,"角色名已被使用")
+        seat=entry["at"]
+        if "formation" in entry:
+            plan=self.s["meta"].get("formations",{}).get(entry["formation"])
+            require(plan and plan["room"]==room,"开局编队与地点不符")
+            seat=point(plan["marks"].get(pid,seat)[:2])
         try:
-            at=self.free_at(room,entry["at"])
+            at=self.free_at(room,seat)
         except RuleError:
-            at=point(entry["at"])
+            at=point(seat)
         p.update(id=pid,kind="player",name=name,face=role,room=room,at=at,
-                 maximum=p["hp"],base=p["hp"],level=1,slot_max=p["slots"],wrath_max=p["wrath"],
-                 hd_left=1,second=1,arrows=20,known=[],observed={},tried={},visited=[room],crossings=[],equip="",
+                 maximum=p["hp"],base=p["hp"],level=p.get("level",1),slot_max=p["slots"],wrath_max=p["wrath"],
+                 hd_left=p.get("level",1),second=p.get("second",1),arrows=p.get("arrows",20),
+                 known=[],observed={},tried={},visited=[room],crossings=[],equip="",
                  prone=False,stable=False,dead=False,saves=[0,0],effects={},last_rest=-86400,turn={})
         self.players.append(pid)
         self.things[pid]=p
+        if notes:
+            self.s.setdefault("pages",{}).setdefault(pid,{}).update(notes)
+        if companion:
+            self.add_companion(p,companion)
         starters=entry.get("gear",[])+entry.get("first_gear",[])*(idx==0)+entry.get("by_role",{}).get(str(role),[])
-        for j,gear in enumerate(starters):
+        for j,gear in enumerate(starters+gear_list):
             key=f"{pid}_g{j}"
             require(key not in self.things,"模组占用了随身物品编号")
             self.things[key]=dict(deepcopy(gear),id=key,kind="item",owner=pid)
+            if self.things[key].pop("worn",False):
+                p["worn"]=key
         if idx==0:
             for door in entry.get("crossings",[]):
                 self.remember_route(p,self.things[door])
@@ -203,8 +228,29 @@ class World:
         self.log(entry.get("intro",self.rooms[room]["intro"]),pid,"dm")
         return pid
 
+    def add_companion(self,p,companion):
+        """A companion is a separate piece. Reserve a place without taking a future seat."""
+        key=p["id"]+"_companion"
+        require(key not in self.things,"模组占用了伙伴编号")
+        meta=self.s["meta"]
+        for plan in meta.get("formations",{}).values():
+            marks=plan["marks"]
+            if p["id"] not in marks:
+                continue
+            occupied=set()
+            for tag,cell in marks.items():
+                occupied.update(footprint(dict(at=cell[:2],size=self.things.get(tag,{}).get("size",[1,1]))))
+            marks[key]=self.free_at(plan["room"],marks[p["id"]][:2],reserved=occupied)
+        start=meta.get("formations",{}).get(self.s["start"].get("formation"),{})
+        at=start.get("marks",{}).get(key) or self.free_at(p["room"],p["at"])
+        self.things[key]=dict(companion,id=key,kind="npc",master=p["id"],room=p["room"],at=at[:])
+        p["companion"]=key
+        meta.setdefault("roster",[]).append(key)
+
     def _release(self,e):
         prev=self.things.get(e.get("owner"))
+        if prev:
+            equipment.release(prev,e,self.things)
         if prev and prev.get("armor")==e["id"]:
             from .appearance import remove_armor
             remove_armor(prev)
@@ -289,7 +335,7 @@ class World:
         return places
 
     def public_entity(self,p,e):
-        o=fields(e,"id kind name model at size yaw wall offset parts open fire lit ruined hue count prone dead effects parent socket scale skin")
+        o=fields(e,"id kind name model at size yaw wall offset parts open fire lit ruined hue count prone dead effects parent socket scale skin quiet pick_box")
         if e.get("layers"):
             o["visuals"]=[group for key in e["layers"].values() for group in self.s["designs"][key]]
         o["desc"]=e.get("desc","")
@@ -318,9 +364,12 @@ class World:
             if p.get("worn")==e["id"] or p.get("armor")==e["id"]:
                 o["worn"]=True
         if e["kind"]=="player":
-            o.update(fields(e,"role hp maximum level face shield"))
+            o.update(fields(e,"role hp maximum level face portrait shield"))
             if e["equip"] and (p is e or p.get("display",{}).get(e["equip"],True)):
                 o["hand"]=fields(self.things[e["equip"]],"id name model skin hue parts")
+                held=self.things[e["equip"]]
+                if held.get("layers"):
+                    o["hand"]["visuals"]=[track for key in held["layers"].values() for track in self.s["designs"][key]]
         if e["kind"]=="foe":
             o["wound"]=e.get("wound","")
         return o
@@ -399,22 +448,43 @@ class World:
             if other is not p and (not p.get("display",{}).get(other["id"],not other.get("hidden"))
                     or p.get("display",{}).get(other["room"]) is False):
                 continue
-            q=fields(other,"id name role face hp maximum dead level stable")
+            q=fields(other,"id name role face portrait hp maximum dead level stable")
             q["near"]=other["room"]==area
             q["location"]=self.rooms[other["room"]]["name"] if other["room"] in p["visited"] else "远处"
             party.append(q)
         if len(party)>4:
             party.sort(key=lambda q:q["id"]!=pid)
         private=fields(p,"id at name role face level hp maximum base ac shield speed init hit damage dc con weapon talents arrows cantrips spells slots slot_max wrath wrath_max hd hd_left second equip prone dead stable saves effects turn resources")
+        private.update(fields(p,"portrait attributes saving_throws trained expertise proficiency passive xp spell_attack ammo_label companion"))
+        companion=self.things.get(p.get("companion"))
+        if companion and self.visible(p,companion):
+            private["companion_state"]=fields(companion,"name hp maximum ac resources")
         private.update(map_at=layout.add(origins[area],p["at"]),map_level=levels[area])
         private["bright"]=self.lit(p)
         private["areas"]=p.get("areas",[])
         private["focus"]=(self.focused(p) or {}).get("name","")
         private["obscured"]=self.marked(p,area,p["at"],"fog")
         private["abilities"]={k:list(ABILITIES.get(k,(k,0,"",""))) for k in ["attack"]+p["spells"]+["dodge","dash","disengage","stand","aid"]}
+        private["abilities"].update(p.get("abilities",{}))
         private["notes"]=s.get("pages",{}).get(pid,{})
         self.sheet_gear(p,private)
-        bag=[self.public_entity(p,e) for e in self.bag(pid)]
+        private["loadout"]=equipment.equipped(p,self.things)
+        private["gear_pending"]=any(q.get("text","").startswith("【装备调整】") for q in self.pending_requests(pid))
+        private["transfer_pending"]=any(q.get("text","").startswith("【物品转移】") for q in self.pending_requests(pid))
+        private["slot_names"]=equipment.SLOTS.copy()
+        private["bonuses"]=bonuses.rows(s,p,private["loadout"])
+        bag=[]
+        positions={item:slot for slot,item in private["loadout"].items()}
+        for item in self.bag(pid):
+            obj=self.public_entity(p,item)
+            obj["gear_slot"]=equipment.preferred(item)
+            if item["id"] in positions:
+                obj["equipped_slot"]=positions[item["id"]]
+                if not obj["held"]:
+                    obj["worn"]=True
+            bag.append(obj)
+        private["quickbar"]=shortcuts.build(private,bag)
+        private["gear_options"]=equipment.extras(p,private["loadout"],here,bag)
         from .records import transcript
         dialogue=list(transcript(s["events"],self.things,pid))[-100:]
         journal=[]

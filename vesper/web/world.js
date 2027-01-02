@@ -193,6 +193,11 @@ export class World {
       if(old&&route?.length&&!initial){
         const start=item.root.position.clone();
         this.pose(item,true);
+        // Paths use the first occupied cell. Centre wide models on every step.
+        if(e.size){
+          const delta=V((e.size[0]-1)*.5,0,(e.size[1]-1)*.5);
+          for(const step of route)step.add(delta);
+        }
         route[route.length-1]=item.root.position.clone();
         item.root.position.copy(start);
         item.motion={path:[start,...route],time:performance.now(),step:Math.min(160,1750/route.length)};
@@ -212,7 +217,7 @@ export class World {
   home(snap=false){
     if(!this.view)return;
     const r=this.view.room;
-    const start={yaw:(r.angle??29)*rad,pitch:r.theme==='street'?.56:.654,zoom:1};
+    const start={yaw:(r.angle??29)*rad,pitch:r.terrain?.land?.pitch?r.terrain.land.pitch*rad:r.theme==='street'?.56:.654,zoom:1};
     if(snap||!this.mode)this.mode={...start,focus:centerOf(this.board)};
     const mode=this.mode;
     mode.aim={...start,focus:centerOf(this.board)};
@@ -266,7 +271,7 @@ export class World {
       if(part.outside&&!wide){x=6.18;z=6.18;}
       const d=part.root.position.clone().sub(center);
       const halfWidth=Math.abs(d.dot(right))+Math.abs(x*right.x)+Math.abs(z*right.z);
-      const height=part.outside?5.72:2.71;
+      const height=part.land?.skyline??(part.outside?5.72:2.71);
       d.y+=height/2;
       const halfHeight=Math.abs(d.dot(vert))+Math.abs(x*vert.x)+Math.abs(z*vert.z)+height*.5*vert.y;
       span=Math.max(span,(halfWidth*2+.44)*this.h/w,(halfHeight*2+.38)*this.h/h);
@@ -421,7 +426,9 @@ export class World {
       if(!item.root.visible)continue;
       const matrix=item.art.matrixWorld;
       const local=ray.clone().applyMatrix4(matrix.clone().invert());
-      const pos=local.intersectBox(item.box,V());
+      const region=item.e.pick_box;
+      const box=region?new T.Box3().setFromCenterAndSize(V(...region.at),V(...region.size)):item.box;
+      const pos=local.intersectBox(box,V());
       if(!pos)continue;
       const depth=pos.applyMatrix4(matrix).distanceTo(ray.origin)-(item.e.parent ? .59 : 0);
       hits.push([id,depth]);
@@ -603,6 +610,6 @@ function centerOf(board){
   const delta=board.max.clone().lerp(board.min,.5).sub(origin);
   if(board.sections.size>4)delta.clampLength(0,Math.max(current.w,current.h)*.58);
   origin.add(delta);
-  origin.y=current.outside&&!board.outsideOpen?2.56:1.13;
+  origin.y=current.land?.skyline?current.land.skyline/2:current.outside&&!board.outsideOpen?2.56:1.13;
   return origin;
 }
