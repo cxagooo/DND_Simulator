@@ -1,11 +1,10 @@
 extends SceneTree
-## Each process only has its own invite. Synchronize using real party messages.
+## Each process picks a character from the same address. Synchronize using real party messages.
 const Main=preload("res://main.tscn")
 var net
 var ui
 var seat=""
 var bad=false
-var auth_rejected=false
 
 func _initialize():
     call_deferred("run")
@@ -45,28 +44,20 @@ func run():
     net=game.client
     ui=game.ui
     seat=OS.get_environment("VESPER_PEER")
-    var key=OS.get_environment("VESPER_PEER_CODE")
     var root_url=OS.get_environment("VESPER_URL")
-    # Test remote login form, including one rejected credential.
-    net.failed.connect(func(msg):
-        if seat=="p4" and not auth_rejected and not ui.state:
-            auth_rejected=true
-        else:
-            fails(msg)
-    )
+    net.failed.connect(fails)
     if ui.dialogs.kind!="join":
         fails("expected join dialog")
         return
-    if seat=="p4":
-        ui.login(root_url,"intentionally-invalid-key","",0)
-        if not await wait_for(func():return auth_rejected and not net.token,"wrong key did not stop"):
-            return
-    ui.dock.editor.text=root_url+" "+key
-    ui.dock.send_btn.pressed.emit()
+    var choices=func():return ui.dialogs.body.find_children("*","Button",true,false).filter(func(button):return button.get_meta("character","")==seat)
+    if not await wait_for(func():return not choices.call().is_empty(),"missing character"):
+        return
+    choices.call()[0].pressed.emit()
     if not await wait_for(func():return net.online and ui.state and ui.state.me.id==seat and ui.state.party.size()==4,"wrong seat"):
         return
-    if key in JSON.stringify(ui.state) or ui.dock.editor.text:
-        fails("seat key survived login")
+    var key=net.token
+    if not key or key in JSON.stringify(ui.state) or ui.dock.editor.text:
+        fails("player session leaked into table")
         return
     if not await shared("ready-"+seat):
         return

@@ -44,11 +44,11 @@ def check():
         finish=serve(table,decide)
         children=[]
         try:
-            for i,key in enumerate(keys,1):
+            for i in range(1,5):
                 directory=root/f"seat-{i}"
                 directory.mkdir()
                 env={k:v for k,v in os.environ.items() if not k.startswith("VESPER_")}
-                env.update(VESPER_PEER=f"p{i}",VESPER_PEER_CODE=key,VESPER_SEATS=json.dumps([]),
+                env.update(VESPER_PEER=f"p{i}",VESPER_SEATS=json.dumps([]),
                            VESPER_URL=f"http://127.0.0.1:{host.server_port}",XDG_DATA_HOME=str(directory),
                            XDG_CONFIG_HOME=str(directory),XDG_CACHE_HOME=str(directory))
                 cmd=[engine(),"--path",str(ROOT/"client"),"--headless","--audio-driver","Dummy","-s","res://tests/peers.gd"]

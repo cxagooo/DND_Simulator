@@ -310,9 +310,13 @@ class Declarations(unittest.TestCase):
         self.assertNotIn("原来的听众",dumps(self.t.dialogue(self.b)))
         self.assertIn("原来的听众",dumps(self.t.dialogue(self.a)))
 
-    def test_only_one_editor_in_production_client(self):
+    def test_only_one_declaration_editor_in_production_client(self):
         code="\n".join(f.read_text() for folder in ("ui","scripts","world") for f in (ROOT/"client"/folder).glob("*.gd"))
-        self.assertEqual(code.count("TextEdit.new()"),1)
+        notes=(ROOT/"client/ui/journal_actions.gd").read_text()
+        self.assertEqual(code.replace(notes,"").count("TextEdit.new()"),1)
+        self.assertEqual(notes.count("TextEdit.new()"),1)
+        self.assertNotIn(".declare(",notes)
+        self.assertNotIn('"/declare"',notes)
         self.assertNotIn("LineEdit.new()",code)
         self.assertEqual(code.count("client.declare("),1)
         self.assertNotIn('"/act"',code)

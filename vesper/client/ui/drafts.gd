@@ -32,6 +32,12 @@ static func words(view,cmd):
             if not known:
                 return ""
             here=known[0].name+"的"+here
+    var entry=me.get("quickbar",{}).get("entries",{}).get(k,{})
+    if entry.has("words"):
+        var value=here if entry.mode=="point" else what
+        if entry.mode!="direct" and not value:
+            return ""
+        return actor+entry.words.replace("{target}",value)
     match k:
         "attack":
             var weapon=name_at(view,me.equip) if me.equip else me.weapon

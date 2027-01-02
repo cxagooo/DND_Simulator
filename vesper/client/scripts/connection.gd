@@ -234,7 +234,9 @@ func send_request(path:String,body,cb:Callable):
             cb.call(true,data.data)
     )
     var mime="application/octet-stream" if audio else "application/json"
-    var headers=PackedStringArray(["Content-Type: "+mime,"Authorization: Bearer "+token])
+    var headers=PackedStringArray(["Content-Type: "+mime])
+    if token and path not in ["/roles","/choose"]:
+        headers.append("Authorization: Bearer "+token)
     var payload=body if audio else JSON.stringify(body).to_utf8_buffer()
     var err=req.request_raw(url+path,headers,HTTPClient.METHOD_POST,payload)
     if err!=OK:

@@ -47,6 +47,7 @@ func render():
         "routes": ui.dialogs.routes()
         "sheet": ui.dialogs.sheet()
         "bag": ui.dialogs.bag(options.target)
+        "equipment": ui.dialogs.equipment(options.target)
     for i in range(5):
         await process_frame
     var result=root.get_texture().get_image().save_png(path+"frame.png")

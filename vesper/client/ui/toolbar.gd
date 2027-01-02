@@ -91,8 +91,8 @@ func draw_party():
         var width=219 if me else 195
         var card=T.panel(list,19 if y0 else 9,y,width,72,"112025f7" if me else "101a1eeb",T.GOLD if active else ("41635d" if me else T.EDGE),7,5)
         var btn=T.button(card,"",0,0,width,72,host.party_click.bind(p.id),"bare",15,"人物卡" if me else ("选中队友" if p.near else "队友在"+p.location))
-        Icon.portrait(card,p.face,5,6,60,me)
-        T.label(card,p.name+("  ·  你" if me else ""),74,5,width-86,27,16,T.WHITE if me else T.LIGHT)
+        Icon.portrait(card,p.face,5,6,60,me,p.get("portrait",""))
+        T.label(card,p.name+("  ·  你" if me and p.name.length()<4 else ""),74,5,width-86,27,16,T.WHITE if me else T.LIGHT)
         if me:
             Icon.add(card,"shield",161,10,17,T.GOLD)
             T.label(card,str(int(v.me.ac)),181,6,32,26,15,T.GOLD)
@@ -107,8 +107,8 @@ func draw_party():
             text="稳定"
         T.label(card,text,74,44,width-128,25,13,T.MUTED)
         T.label(card,"%d / %d"%[p.hp,p.maximum],width-81,44,68,25,13,T.LIGHT,false,HORIZONTAL_ALIGNMENT_RIGHT)
-    if host.tokens.size()>1:
-        T.button(party,"轮换席位   ·   F2",20,128+81*mini(v.party.size(),4),179,33,host.switch_dialog,"ghost",14)
+    if host.visitor or host.tokens.size()>1:
+        T.button(party,"切换角色   ·   F2" if host.visitor else "轮换席位   ·   F2",20,128+81*mini(v.party.size(),4),179,33,host.switch_dialog,"ghost",14)
     elif v.party.size()==1:
         var b=T.button(party,"     同伴入桌",20,207,131,34,host.people_dialog,"ghost",14)
         Icon.add(b,"party",14,7,19,T.GOLD)
@@ -129,7 +129,7 @@ func draw_camera():
 
 func update_compass():
     if is_instance_valid(compass):
-        var a=host.table.yaw
+        var a=host.table.yaw+"NWSE".find(host.table.house.land.get("up","N"))*PI/2
         if absf(compass.angle-a)>.0009:
             compass.angle=a
             compass.queue_redraw()
@@ -141,26 +141,38 @@ func draw_bar():
     var v=host.state
     var p=v.me
     icons={}
-    shortcuts=["attack"]+Array(p.spells).filter(func(key): return key in T.ACTION)
-    if "light" in p.get("cantrips",[]):
-        shortcuts.append("light")
-    if p.prone:
-        shortcuts.append("stand")
+    var quick=p.get("quickbar",{})
+    if quick:
+        shortcuts=quick[host.quick_page].duplicate()
+    else:
+        shortcuts=["attack"]+Array(p.spells).filter(func(key): return key in T.ACTION)
+        if "light" in p.get("cantrips",[]):
+            shortcuts.append("light")
+        if p.prone:
+            shortcuts.append("stand")
     shortcuts.append("more")
-    var keys=shortcuts+["bag","rest","roll"]
+    var keys=shortcuts+["bag","equipment","rest","roll"]
     if v.round:
         keys.append("end")
     var gap=7
-    var width=clampf((right-211)/float(keys.size()),64.,83.)
+    var width=clampf((right-(230 if p.equip else 95))/float(keys.size()),62.,83.)
     var total=width*keys.size()+43
-    var x=(right-total)*.5
+    var x=(right-total-(150 if p.equip else 0))*.5
     var y=host.size.y-119
     var panel=T.panel(bar,x,y,total,101,"101a1efe","927449",10,10)
     T.rect(panel,10,5,total-20,1,"69553a")
     var stats=T.panel(bar,x+31,y-36,total-62,39,"111d22f5","655639",6)
     var stats_x=18
+    if quick:
+        for key in ["explore","combat"]:
+            var b=T.button(stats,"探索" if key=="explore" else "战斗",stats_x-11,4,69,30,host.set_page.bind(key),
+                "teal" if host.quick_page==key else "bare",15,"切换快捷栏   X")
+            icons[key]=b
+            stats_x+=73
     var turns=not not v.round
     for stat in resources(p,turns):
+        if stats_x+stat[3]>total-63:
+            break
         var val=stat[0]
         if stat[1]:
             Icon.add(stats,stat[1],stats_x,11,16,stat[2])
@@ -180,9 +192,12 @@ func draw_bar():
     for i in keys.size():
         var k=keys[i]
         var spell=k in p.abilities
-        var idx=str(i+1) if i<shortcuts.size() else {"bag":"B","rest":"R","roll":"D","end":"空格"}.get(k,"")
-        var tip=T.ACTION[k]
-        if spell:
+        var idx=str(i+1) if i<shortcuts.size() else {"bag":"B","equipment":"I","rest":"R","roll":"D","end":"空格"}.get(k,"")
+        var entry=host.quick_entry(k)
+        var tip=T.ACTION.get(k,"")
+        if entry:
+            tip=entry.label+" · "+entry.hint
+        elif spell:
             var info=p.abilities[k]
             tip=info[2]+("  ·  %d 尺"%info[1] if info[1] else "")+"\n"+info[3]
         if k=="bag":
@@ -191,12 +206,21 @@ func draw_bar():
         var gold=k in ["roll","end"]
         var active=host.target_mode==k or (k=="light" and p.effects.has("light"))
         var color={"attack":"edc78a","flame":"ffcb79","spark":"ec8c63","bolt":"92cded","heal":"7bdebd","light":"ffe29d","shoot":"b2e19f","missile":"c2acf5","roll":T.DARK,"end":T.DARK}.get(k,T.GOLD)
+        if entry.get("group")=="技能":
+            color=T.TEAL
+        elif entry.get("group")=="法术" and k.begins_with("q-"):
+            color={"q-冷冻射线":T.BLUE,"q-疗伤术":T.TEAL,"q-祝福术":T.GOLD}.get(k,"c2adfa")
         var b=T.button(panel,"",base,12,width-gap,78,host.action.bind(k),"gold" if gold else ("tab" if active else "flat"),14,tip)
         icons[k]=b
-        var label=p.abilities[k][0] if k=="shoot" else T.ACTION[k]
-        Icon.add(b,T.ICONS.get(k,"star"),(b.size.x-30)*.5,13,30,color,1.37)
+        var label=entry.get("label","更多" if k=="more" else T.ACTION.get(k,k))
+        if not entry and k=="shoot":
+            label=p.abilities[k][0]
+        Icon.add(b,entry.get("icon",T.ICONS.get(k,"star")),(b.size.x-29)*.5,15,29,color,1.37)
         T.label(b,idx,5,1,26,17,10,"736247" if gold else T.QUIET)
-        T.centre(b,label,1,45,b.size.x-2,29,14 if label.length()>3 else 15,T.DARK if gold else pale)
+        if entry.has("badge"):
+            T.label(b,entry.badge,b.size.x-32,0,28,17,11,T.TEAL,false,HORIZONTAL_ALIGNMENT_RIGHT)
+        var sz=clampi(int((b.size.x-3)/maxi(1,label.length())),11,15)
+        T.centre(b,label,1,45,b.size.x-2,29,sz,T.DARK if gold else pale)
         base+=width
     if p.equip:
         var e=host.entity(p.equip)
@@ -219,13 +243,17 @@ func resources(p,combat):
             var ok=p.turn[row[0]]
             out.append([row[1],"",T.TEAL if ok else "6a7772",67])
     else:
-        out.append(["速度  %d 尺"%p.speed,"boot",T.LIGHT,132])
+        out.append(["速度  %d 尺"%p.speed,"boot",T.LIGHT,108])
     if p.slot_max:
-        out.append(["法术位  %d/%d"%[p.slots,p.slot_max],"star",T.BLUE,133])
+        var label="一环" if p.has("attributes") else "法术位"
+        out.append(["%s  %d/%d"%[label,p.slots,p.slot_max],"star",T.BLUE,114 if p.has("attributes") else 133])
+    for key in ["二环法术位","术法点"]:
+        if key in p.get("resources",{}) and not combat:
+            out.append(["%s %d"%[key.trim_suffix("法术位"),p.resources[key]],"",T.BLUE,88])
     if p.wrath_max:
         out.append(["风暴之怒  %d/%d"%[p.wrath,p.wrath_max],"bolt",T.GOLD,158])
-    if "shoot" in p.spells:
-        out.append(["箭矢  %d"%p.arrows,"bow",T.GOLD,123])
+    if "shoot" in p.spells and p.get("ammo_label","箭矢"):
+        out.append(["%s  %d"%[p.get("ammo_label","箭矢"),p.arrows],"bow",T.GOLD,98])
     if not combat:
         out.append(["生命骰  %dd%d"%[p.hd_left,p.hd],"dice",T.MUTED,148])
     return out
@@ -304,7 +332,13 @@ func draw_ticket():
 func draw_intent():
     T.clear(intent)
     if host.target_mode or host.pinning:
-        var text=("选择目标   ·   "+T.ACTION[host.target_mode]) if host.target_mode else "选择要指出的位置"
+        var label=host.state.me.abilities.shoot[0] if host.target_mode=="shoot" else T.ACTION.get(host.target_mode,"")
+        label=host.quick_entry(host.target_mode).get("label",label)
+        var text=("选择目标   ·   "+label) if host.target_mode else "选择要指出的位置"
+        if host.quick_entry(host.target_mode).get("bag"):
+            text=label+"   ·   选目标或打开行囊"
+        if host.needs_point():
+            text="选择地图位置   ·   "+label
         if host.target_mode=="cloud":
             text="选择雾的中心   ·   半径 20 尺"
         var p=T.panel(intent,(right-358)*.5,110,358,45,"172823ee","447b6b",6)

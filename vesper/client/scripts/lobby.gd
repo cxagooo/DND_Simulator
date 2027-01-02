@@ -19,6 +19,7 @@ var seat_count=1
 var role=0
 var prior=0
 var codex=false
+var co_dm=false
 var physical=false
 var table_label
 var note
@@ -47,6 +48,7 @@ func run():
     seat_count=int(spec.local)
     physical=spec.physical
     codex=spec.codex
+    co_dm=spec.get("co_dm")==true
     world=Table.new()
     root.add_child(world)
     var layer=CanvasLayer.new()
@@ -135,15 +137,10 @@ func choose(key):
         update_scene()
 
 func update_scene():
-    var preview=spec.starts[index].scene.duplicate(true)
-    var group=preview.here.filter(func(e):return e.kind=="player")
-    preview.here=preview.here.filter(func(e):return e.kind!="player")
+    var entry=spec.starts[index]
+    var preview=entry.scene.duplicate(true)
     for j in seat_count:
-        var piece=group[(role+j)%4].duplicate(true)
-        piece.id=group[j].id
-        piece.at=group[j].at
-        piece.effects=group[j].effects
-        preview.here.append(piece)
+        preview.here.append_array(entry.lineups[role][j])
     world.update_view(preview)
     world.home(true)
     base_yaw=world.yaw
@@ -171,10 +168,16 @@ func create_new():
     T.label(p,"首位玩家",0,208,205,36,16,T.GOLD,true)
     T.label(p,"其余席位按顺序分配",245,208,274,36,14,T.MUTED,false,HORIZONTAL_ALIGNMENT_RIGHT)
     role_buttons=[]
-    for i in 4:
-        var b=T.button(p,"",i*132,250,124,108,select_role.bind(i))
-        Icon.portrait(b,i,31,7,62)
-        T.centre(b,T.ROLES[i],3,70,118,32,15)
+    var step=528./spec.roles.size()
+    for i in spec.roles.size():
+        var card=spec.roles[i]
+        var b=T.button(p,"",i*step,250,step-8,108,select_role.bind(i))
+        Icon.portrait(b,i,step*.5-34,5,60,true,card.get("portrait",""))
+        if card.has("name"):
+            T.centre(b,card.name,3,62,step-14,24,15)
+            T.centre(b,"%s · %d 级"%[card.role,card.level],3,84,step-14,21,13,T.MUTED)
+        else:
+            T.centre(b,card.role,3,70,step-14,32,15)
         role_buttons.append(b)
     T.label(p,"同屏人数",0,379,134,44,16,T.GOLD,true)
     seat_buttons=[]
@@ -192,15 +195,17 @@ func options():
     toggles=[]
     if not spec.connected:
         codex=false
-    for i in 2:
-        toggles.append(T.button(content,"",265*i,511,256,46,toggle.bind(i),"flat",15))
+        co_dm=false
+    for i in 3:
+        toggles.append(T.button(content,"",176*i,511,169,46,toggle.bind(i),"flat",15))
     toggles[0].disabled=not spec.connected
+    toggles[2].disabled=not spec.connected
     update_options()
 
 func update_options():
-    var values=[codex,physical]
-    var labels=["Codex 主持","实体骰报点"]
-    for i in 2:
+    var values=[codex and not co_dm,physical,co_dm]
+    var labels=["Codex 主持","实体骰报点","人类 DM + Codex"]
+    for i in 3:
         toggles[i].text=("✓  " if values[i] else "")+labels[i]
         T.paint_button(toggles[i],"tab" if values[i] else "flat")
     if not content.has_node("OptionHint"):
@@ -209,13 +214,19 @@ func update_options():
         hint.name="OptionHint"
     content.get_node("OptionHint").text=("Codex 读取模组、团志、人物卡与技能。主持和引擎调整使用账号额度。"
         if codex else "每次发言都等候桌主通过 ./dm 或本地 Codex 会话裁定。")
+    if co_dm:
+        content.get_node("OptionHint").text="人类 DM 可在浏览器主持台切换手动审批和自动批准，也可亲自回复。生成使用账号额度。"
     note.text="点选动作只填写草稿，发送后交给 DM。"
     if not spec.connected:
         note.text="本机未找到 Codex 命令，等待桌主接手。"
 
 func toggle(i):
     if i==0:
-        codex=not codex
+        codex=not codex or co_dm
+        co_dm=false
+    elif i==2:
+        co_dm=not co_dm
+        codex=true
     else:
         physical=not physical
     update_options()
@@ -229,7 +240,7 @@ func select_start(i):
 
 func select_role(i):
     role=i
-    for j in 4:
+    for j in role_buttons.size():
         T.paint_button(role_buttons[j],"teal" if j==role else "flat")
     update_scene()
 
@@ -266,15 +277,17 @@ func pick_prior(i):
     for j in card_buttons.size():
         T.paint_button(card_buttons[j],"tab" if j==i else "flat")
     physical=spec.prior[i].physical
+    if spec.get("co_dm")==null:
+        co_dm=codex and spec.prior[i].get("co_dm",false)
     toggles[1].disabled=physical
     toggles[1].tooltip_text="已开启。关闭请由桌主通过 dice_policy 调整。" if physical else ""
     update_options()
     note.text="恢复原有席位和游戏进度。左侧仅为开场预览。"
 
 func join():
-    T.label(content,"准备你的入桌邀请",0,55,472,44,22,T.GOLD,true)
-    T.flow(content,"请向桌主领取团桌地址和自己的席位码。进入下一页后，把它们一起粘贴到右下角。",0,126,494,18,T.LIGHT,6)
-    T.flow(content,"请在可信局域网内使用。每位玩家有独立的席位码，重连时仍用原来的码。",0,250,494,16,T.MUTED,6)
+    T.label(content,"直接选角入桌",0,55,472,44,22,T.GOLD,true)
+    T.flow(content,"请向桌主领取团桌网址，进入下一页后粘贴到右下角，按 Enter 连接。",0,126,494,18,T.LIGHT,6)
+    T.flow(content,"点击角色即可进入团桌。已有角色会沿用原人物卡。",0,250,494,16,T.MUTED,6)
     note.text="主持方式由桌主设置。"
 
 func reject(msg):
@@ -282,7 +295,7 @@ func reject(msg):
     note.add_theme_color_override("font_color",Color(T.RED))
 
 func confirm():
-    var result={"mode":mode,"physical":physical,"codex":codex}
+    var result={"mode":mode,"physical":physical,"codex":codex,"co_dm":co_dm}
     if mode=="new":
         result.merge({"table":spec.starts[index].table,"role":role,"local":seat_count,"start":spec.starts[index].id})
     elif mode=="resume":

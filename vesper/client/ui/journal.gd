@@ -34,6 +34,7 @@ var saved_height=0.
 var previous_text=null
 var generated=""
 var drafts={}
+var actions
 
 func setup(owner_ui,net):
     host=owner_ui
@@ -61,7 +62,9 @@ func setup(owner_ui,net):
     agents=T.button(self,"Agent",176,18,86,29,func():AgentDesk.new().setup(host,client),"flat",14,"推理等级与调用原文")
     T.put(source,self,269,18,86,29)
     T.rect(self,18,62,WIDTH-36,1,T.EDGE)
-    scroller=T.scroll(self,14,77,WIDTH-30,360)
+    actions=preload("res://ui/journal_actions.gd").new(host)
+    actions.toolbar(self,69)
+    scroller=T.scroll(self,14,110,WIDTH-30,330)
     lines=T.group(scroller)
     client.speech_changed.connect(show_speech)
     lines.custom_minimum_size.x=WIDTH-40
@@ -97,7 +100,7 @@ func setup(owner_ui,net):
 func reflow():
     if compose:
         compose.position.y=size.y-169
-        scroller.size.y=maxf(26.,size.y-261)
+        scroller.size.y=maxf(26.,size.y-294)
 
 func clear_editor():
     editor.text=""
@@ -107,6 +110,7 @@ func clear_editor():
     update_status()
 
 func leave_seat():
+    actions.clear()
     voice.cancel()
     drafts[host.seat]=[editor.text,generated]
     clear_editor()
@@ -136,18 +140,20 @@ func update_status():
     mic.text="…" if voice.working else ""
     agents.visible=not joining and client.agents
     banner.text="入桌" if joining else ("等待重连" if not active else ("本地主持" if manual else ("主持中断" if stalled else "Codex")))
-    send_btn.text="加入" if joining else ("重试" if can_retry() else "发送")
+    send_btn.text="连接" if joining else ("重试" if can_retry() else "发送")
     send_btn.tooltip_text="让 Codex 继续原发言，保留已结算的结果" if can_retry() else "Enter 发送"
-    editor.placeholder_text="粘贴地址和席位码" if joining else "描述行动，或点动作拟稿。Shift 追加，Ctrl 直发。"
+    editor.placeholder_text="粘贴团桌网址" if joining else "描述行动，或点动作拟稿。Shift 追加，Ctrl 直发。"
     var waiting=int(host.state.get("waiting",0))
     var pending=waiting>0
-    count.text="用空格分隔地址和席位码" if joining else "Enter 发送  ·  Shift + Enter 换行"
+    count.text="Enter 连接团桌" if joining else "Enter 发送  ·  Shift + Enter 换行"
     if not pending and client.activity=="designing":
         count.text="新外观制作中 · 可继续行动"
     if pending:
         count.text=("等待桌主接手" if stalled else "等待 DM 回复")+"  ·  %d 条"%waiting
         if not stalled and not manual:
             count.text={"routing":"正在判断行动","roleplay":"角色正在回应","thinking":"DM 正在考虑你的行动","reading":"DM 正在查阅资料","ruling":"DM 正在裁定","designing":"引擎 Agent 正在制作效果","narrating":"DM 正在叙述结果"}.get(client.activity,count.text)
+    if pending and client.activity=="review":
+        count.text="等待人类 DM 确认"
     if stalled and not manual:
         var info=host.state.get("interruption",{})
         count.text=INTERRUPTIONS.get(info.get("reason","manual"),"等待桌主接手")
@@ -162,6 +168,7 @@ func update_status():
 
 func update_view(fresh=false):
     if fresh:
+        actions.clear()
         clear_editor()
         if drafts.has(host.seat):
             editor.text=drafts[host.seat][0]
@@ -180,13 +187,7 @@ func update_view(fresh=false):
     var w=WIDTH-51
     var y=5.
     for ev in rows:
-        var player=ev.speaker=="player"
-        var colour=T.TEAL if player else T.GOLD
-        Icon.add(lines,"chat" if player else "crest",5,y+2,20,colour)
-        T.label(lines,speaker(ev),35,y,w-43,26,15,colour,true)
-        y+=32
-        var body=T.flow(lines,ev.text,7,y,w-2,17,T.AQUA if player else T.LIGHT,5)
-        y+=body.size.y+24
+        y=actions.row(lines,ev,y,w)
     saved_height=y+5
     lines.custom_minimum_size=Vector2(WIDTH-40,saved_height)
     if bottom or fresh:
@@ -216,7 +217,8 @@ func show_speech(text:String):
         call_deferred("follow")
 
 func speaker(row):
-    return "玩家 · "+row.name if row.speaker=="player" else "DM"
+    var original="玩家 · "+row.name if row.speaker=="player" else "DM"
+    return original+(" · "+row.shared_name+" 共享" if row.has("shared_name") else "")
 
 func follow():
     if is_inside_tree():
@@ -268,7 +270,7 @@ func send_message():
         return
     if not host.state:
         if host.dialogs.kind=="join":
-            host.dialogs.accept_invite(msg)
+            host.dialogs.connect_address(msg)
         return
     submit(msg,true)
 

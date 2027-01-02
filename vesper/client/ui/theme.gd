@@ -26,12 +26,12 @@ const ACTION={
     "drop":"放下","give":"交给队友","use":"使用","equip":"拿在手里","unequip":"收好","ignite":"点燃","douse":"泼水",
     "attack":"近战","flame":"圣火术","bolt":"曳光弹","heal":"治愈真言","shoot":"长弓","spark":"火焰箭","missile":"魔法飞弹",
     "second":"回气","stand":"起身","dash":"疾走","dodge":"闪避","disengage":"撤离","aid":"急救","end":"结束回合","light":"光亮术",
-    "more":"动作","bag":"行囊","rest":"休息","roll":"投骰","detail":"近看","map":"地图","journal":"团志"
+    "more":"动作","bag":"行囊","equipment":"装备","rest":"休息","roll":"投骰","detail":"近看","map":"地图","journal":"团志"
 }
 const ICONS={
     "attack":"sword","flame":"flame","bolt":"bolt","heal":"heart","shoot":"bow","spark":"flame","missile":"star",
     "second":"heart","stand":"boot","dash":"boot","dodge":"shield","disengage":"boot","aid":"heart","end":"next",
-    "light":"sun","more":"more","bag":"bag","rest":"camp","roll":"dice","move":"boot","inspect":"eye","look":"eye",
+    "light":"sun","more":"more","bag":"bag","equipment":"armor","rest":"camp","roll":"dice","move":"boot","inspect":"eye","look":"eye",
     "map":"map","journal":"book","take":"hand","open":"door","close":"door","enter":"door","approach":"boot",
     "drop":"hand","give":"party","equip":"hand","unequip":"bag","ignite":"flame","douse":"water","chat":"chat","use":"star","detail":"eye"
 }

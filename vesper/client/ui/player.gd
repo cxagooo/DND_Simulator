@@ -28,8 +28,10 @@ var hover_delay=0.
 var preview_cache={}
 var selected=""
 var target_mode=""
+var quick_page="explore"
 var pinning=false
 var tokens=[]
+var visitor=false
 var seat=0
 var press_pos=Vector2.ZERO
 var drag=0
@@ -97,6 +99,7 @@ func start(url,initial_name,initial_role):
         login(url,tokens[0],initial_name,initial_role)
         toast("连接团桌…")
     else:
+        visitor=true
         dialogs.join(url,"",initial_name,initial_role)
 
 func change_seat(index):
@@ -134,7 +137,15 @@ func update_view(next):
         for e in next.events:
             if int(e.n)>prev:
                 events.append(e)
+    if first or bool(next.round)!=bool(state.round):
+        quick_page="combat" if next.round else "explore"
+    var changed=not first and state.me.get("quickbar")!=next.me.get("quickbar")
+    if changed and state.me.get("quickbar",{}).get("entries",{}).has(target_mode) and not next.me.get("quickbar",{}).get("entries",{}).has(target_mode):
+        target_mode=""
+        hide_hint()
     state=next
+    if changed and dialogs.kind=="abilities":
+        dialogs.abilities()
     if first:
         dialogs.close()
         clear_toast()
@@ -180,6 +191,10 @@ func update_view(next):
         dialogs.refresh_routes()
     if dialogs.kind=="bag":
         dialogs.bag(bag_id_if_valid())
+    if dialogs.kind=="transfer":
+        dialogs.transfer_panel.refresh()
+    if dialogs.kind=="equipment":
+        dialogs.gear.refresh()
     if dialogs.kind=="sheet":
         dialogs.sheet()
     if dialogs.kind=="notes":
@@ -327,9 +342,21 @@ func select(id):
     selected_panel()
     rebuild_tags()
 
+func quick_entry(k):
+    return state.me.get("quickbar",{}).get("entries",{}).get(k,{})
+
+func needs_point():
+    return target_mode=="cloud" or quick_entry(target_mode).get("mode")=="point"
+
+func set_page(page):
+    if not state.me.has("quickbar") or page==quick_page:
+        return
+    quick_page=page
+    cancel_intent()
+
 func party_click(id):
-    if target_mode and target_mode!="cloud":
-        draft({"verb":target_mode,"target":id})
+    if target_mode:
+        choose_target(id)
     elif id==state.me.id:
         dialogs.sheet()
     elif entity(id):
@@ -357,20 +384,30 @@ func action(k,id="",arg=""):
     if not state:
         return
     var focus_id=id if id else selected
-    if k in ATTACKS+SKILL_TARGETS or k=="cloud":
+    var entry=quick_entry(k)
+    if entry.has("words") and entry.mode=="direct":
+        draft({"verb":k})
+        return
+    if k in ATTACKS+SKILL_TARGETS or k=="cloud" or entry.get("mode") in ["point","target"]:
         if id:
             draft({"verb":k,"target":id})
         else:
+            var again=target_mode==k
             cancel_intent()
-            target_mode=k
-            rail.draw_intent()
-            rail.draw_bar()
+            if not again:
+                target_mode=k
+                release_edit()
+                deselect()
+                rail.draw_intent()
+                rail.draw_bar()
         return
     match k:
+        "equipment": dialogs.equipment(id)
         "bag": dialogs.bag()
         "more": dialogs.abilities()
         "sheet": dialogs.sheet()
         "rest": dialogs.rest()
+        "transfer": dialogs.transfer(focus_id)
         "give": dialogs.give(focus_id)
         "administer": dialogs.give(focus_id,true)
         "detail": dialogs.detail(entity(focus_id))
@@ -441,7 +478,7 @@ func rebuild_tags():
     if not state:
         return
     for e in table.records.values():
-        if not table.show_labels and e.kind not in ["player","npc","foe"]:
+        if not table.show_labels and (e.get("quiet",false) or e.kind not in ["player","npc","foe"]):
             continue
         var hostile=e.kind=="foe"
         var col=T.RED if hostile else (T.TEAL if e.kind=="player" else T.STRAW)
@@ -596,6 +633,9 @@ func update_hover(pos):
     if target_mode=="cloud" and hover_at:
         table.preview_radius(hover_at,20.,hover_room)
         hint_at("云雾术    ·    半径 20 尺",T.BLUE)
+    elif needs_point() and hover_at:
+        table.preview(hover_at,[],hover_room)
+        hint_at(quick_entry(target_mode).label+"   ·   选择位置",T.BLUE)
     elif hover_id and not pinning:
         var e=entity(hover_id)
         table.hover=e.id
@@ -611,7 +651,13 @@ func update_hover(pos):
                 hover_delay=.105
 
 func choose_target(id):
-    if target_mode and target_mode!="cloud":
+    if needs_point():
+        var obj=entity(id)
+        if obj.get("at"):
+            draft({"verb":target_mode,"at":obj.at,"room":obj.get("room",state.room.id)})
+        else:
+            toast("请在地图上选择位置。")
+    elif target_mode:
         draft({"verb":target_mode,"target":id})
     else:
         select(id)
@@ -622,10 +668,10 @@ func click(pos):
 func choose_cell(r):
     if not r:
         return
-    if target_mode=="cloud":
+    if needs_point():
         var point=r.at if r.at else entity(r.id).get("at",[])
         if point:
-            draft({"verb":"cloud","at":point,"room":r.room})
+            draft({"verb":target_mode,"at":point,"room":r.room})
         return
     if pinning:
         if r.at:
@@ -694,7 +740,9 @@ func _unhandled_input(ev):
                 KEY_H: home()
                 KEY_Q: table.aim_yaw-=PI/4
                 KEY_E: table.aim_yaw+=PI/4
+                KEY_X: set_page("explore" if quick_page=="combat" else "combat")
                 KEY_B: action("bag")
+                KEY_I: action("equipment")
                 KEY_D: action("roll")
                 KEY_R: action("rest")
                 KEY_F: action("inspect")

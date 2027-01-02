@@ -11,9 +11,10 @@ var blocker
 var body
 var title
 var join_address=""
-var join_role=0
-var join_name=""
+var choosing=false
 var bag_index=""
+var gear
+var transfer_panel
 var list
 var info
 var lock=false
@@ -124,7 +125,8 @@ func map():
     board.picked.connect(select_map)
     board.square.connect(select_cell)
     var side=T.scroll(p,615,39,392,502)
-    T.label(p,"北 ↑    ·    每格 5 尺    ·    点空格拟稿，点标记选中物件",20,0,560,31,15,T.MUTED)
+    var up={"N":"北","W":"西","S":"南","E":"东"}[host.table.house.land.get("up","N")]
+    T.label(p,up+" ↑    ·    每格 5 尺    ·    点空格拟稿，点标记选中物件",20,0,560,31,15,T.MUTED)
     T.label(p,"现场事物与距离",624,-3,328,36,17,T.STRAW,true)
     var list_items=T.group(side)
     var pieces=host.state.here+host.state.get("floorplan",{}).get("others",[])
@@ -194,7 +196,35 @@ func select_route(id):
     steps.custom_minimum_size=Vector2(759,steps.size.y+1)
     T.button(route_note,"选中第一处出口",809,23,216,52,select_map.bind(r.first),"gold",17)
 
+func all_actions():
+    var p=present("abilities","全部动作",990,745,"more")
+    var sc=T.scroll(p,0,0,p.size.x,p.size.y)
+    var list=T.group(sc)
+    var y=0
+    var entries=host.state.me.quickbar.entries
+    for category in ["职业","法术","技能","动作"]:
+        var keys=entries.keys().filter(func(k):return entries[k].group==category)
+        if not keys:
+            continue
+        T.label(list,category,0,y,180,33,18,T.GOLD,true)
+        y+=42
+        var i=0
+        for k in keys:
+            var row=entries[k]
+            var b=T.button(list,"",i%3*307,y+int(i/3)*86,299,78,act.bind(k),"flat",16,row.hint)
+            Icon.add(b,row.icon,14,23,29,T.TEAL)
+            T.label(b,row.label+("   "+row.badge if row.has("badge") else ""),57,7,232,28,16,T.STRAW,true)
+            var note=T.label(b,row.hint,57,33,232,40,13,T.MUTED)
+            note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+            note.max_lines_visible=2
+            i+=1
+        y+=ceili(keys.size()/3.)*86+12
+    list.custom_minimum_size=Vector2(921,y)
+
 func abilities():
+    if host.state.me.has("quickbar"):
+        all_actions()
+        return
     var p=present("abilities","动作",694,765,"boot")
     var actions=["dodge","dash","disengage","aid","stand"]
     for i in actions.size():
@@ -220,23 +250,40 @@ func abilities():
     if host.state.me.get("focus",""):
         T.button(p,"结束专注    ·    "+host.state.me.focus,0,y,p.size.x,42,act.bind("dismiss"),"flat")
 
+func resource_label(key,value):
+    return key+" "+(str(value) if value is String else str(int(value)))
+
+func equipment(id=""):
+    if not host.state.me.has("loadout"):
+        host.toast("请重启桌主程序，再打开装备面板。")
+        return
+    var p=present("equipment","装备与加值",1122,741,"armor")
+    gear=T.put(preload("res://ui/equipment.gd").new(),p,0,0,p.size.x,p.size.y)
+    gear.setup(host,id)
+
 func sheet():
     var e=host.state.me
     var p=present("sheet","人物卡",706,627,"shield")
-    Icon.portrait(p,e.face,3,5,106)
+    Icon.portrait(p,e.face,3,5,106,true,e.get("portrait",""))
     T.label(p,e.name,133,4,398,52,30,T.WHITE,true)
     T.label(p,"%s     ·     %d 级     ·     %s"%[e.role,e.level,"死亡" if e.dead else ("稳定" if e.stable else ("昏迷" if e.effects.get("unconscious") else ("倒地" if e.prone else "在场")))],134,58,457,39,17,T.GOLD)
+    T.button(p,"装备与加值",510,26,141,48,equipment,"teal",16)
     var rows=[["生命","%d / %d"%[e.hp,e.maximum]],["护甲等级",str(int(e.ac))],["移动速度","%d 尺"%e.speed],["先攻","%+d"%e.init],
-        ["法术位","%d / %d"%[e.slots,e.slot_max]],["豁免难度",str(int(e.dc))],["近战命中","%+d"%e.hit],[e.weapon,e.damage]]
+        ["一环法术位" if e.has("attributes") else "法术位","%d / %d"%[e.slots,e.slot_max]],["豁免难度",str(int(e.dc))],["近战命中","%+d"%e.hit],[e.weapon,e.damage]]
     for i in rows.size():
         var tile=T.panel(p,(i%4)*164,134+int(i/4)*87,151,77,"17272a",T.LINE)
         T.centre(tile,rows[i][0],5,5,141,28,14,T.MUTED)
         T.centre(tile,rows[i][1],5,31,141,39,21,T.WHITE)
     var skills=[]
-    for k in e.talents:
+    for k in e.get("trained",e.talents.keys()):
         skills.append("%s %+d"%[k,e.talents[k]])
     T.flow(p,"擅长     "+"     ·     ".join(skills),4,327,p.size.x-14,16,T.LIGHT)
-    T.flow(p,"生命骰   %dd%d      体质豁免  %+d     死亡豁免   %d 成功   %d 失败"%[e.hd_left,e.hd,e.con,e.saves[0],e.saves[1]],4,387,p.size.x-13,15,T.MUTED)
+    T.flow(p,"生命骰   %dd%d      体质豁免  %+d     死亡豁免   %d 成功   %d 失败"%[e.hd_left,e.hd,e.con,e.saves[0],e.saves[1]],4,373,p.size.x-13,15,T.MUTED)
+    if e.has("attributes"):
+        var resources=[]
+        for key in e.get("resources",{}):
+            resources.append(resource_label(key,e.resources[key]))
+        T.label(p,"　".join(resources),4,402,p.size.x-13,30,15,T.TEAL)
     var notes=e.get("notes",{})
     var width=p.size.x-4
     if not notes.is_empty() or e.get("resources",{}) or e.spells.any(func(key): return not key in T.ACTION):
@@ -247,13 +294,34 @@ func sheet():
 func character_notes():
     var p=present("notes","人物记录",706,627,"shield")
     var sc=T.scroll(p,0,0,p.size.x-4,435)
-    var notes=host.state.me.get("notes",{})
+    var e=host.state.me
+    var notes=e.get("notes",{})
     var lines=[]
-    for key in host.state.me.get("resources",{}):
-        lines.append(key+"　"+str(host.state.me.resources[key]))
-    for spell in host.state.me.spells:
+    if e.has("attributes"):
+        var scores=[]
+        var skills=[]
+        for key in e.attributes:
+            scores.append("%s %d（豁免 %+d）"%[key,e.attributes[key],e.saving_throws[key]])
+        for key in e.talents:
+            skills.append("%s %+d"%[key,e.talents[key]])
+        lines.append("熟练 %+d　被动察觉 %d　法术攻击 %+d　经验 %d"%[e.proficiency,e.passive,e.spell_attack,e.xp])
+        lines.append("　".join(scores))
+        lines.append("　".join(skills))
+    if e.get("ammo_label",""):
+        lines.append("%s　%d"%[e.ammo_label,e.arrows])
+    for key in e.get("resources",{}):
+        lines.append(resource_label(key,e.resources[key]))
+    if e.has("companion_state"):
+        var buddy=e.companion_state
+        lines.append("%s　生命 %d/%d　AC %d"%[buddy.name,buddy.hp,buddy.maximum,buddy.ac])
+        for key in buddy.resources:
+            lines.append(resource_label(key,buddy.resources[key]))
+    var spells=[]
+    for spell in e.spells:
         if not spell in T.ACTION:
-            lines.append(spell)
+            spells.append(spell)
+    if spells:
+        lines.append("、".join(spells))
     for key in notes:
         lines.append(key+"\n"+notes[key])
     var words=T.flow(sc,"\n\n".join(lines),0,0,p.size.x-28,18,T.LIGHT)
@@ -288,17 +356,20 @@ func bag_select(id):
     if not item:
         return
     T.label(info,item.name,0,8,399,43,23,T.WHITE,true)
-    T.label(info,"右手持有" if item.held else ("已穿戴" if item.get("worn") else "存放在行囊中"),0,58,391,32,14,T.TEAL)
+    T.label(info,host.state.me.get("slot_names",{}).get(item.get("equipped_slot",""),"存放在行囊中"),0,58,391,32,14,T.TEAL)
     T.rect(info,0,104,397,1,T.EDGE)
     var description=T.scroll(info,0,127,401,161)
     var desc_text=T.flow(description,item.get("detail",item.desc),0,0,378,17,T.LIGHT,5,true)
     desc_text.custom_minimum_size=Vector2(378,desc_text.size.y)
-    var actions=[["detail","近看",""]]
+    var actions=[["transfer","转移物品",""],["equipment","调整装备",""],["detail","近看",""]]
+    var entry=host.quick_entry(host.target_mode)
+    if entry.get("bag"):
+        actions.push_front([host.target_mode,"对它使用"+entry.label,""])
     for key in item.extra:
         actions.append(["custom",item.extra[key],key])
     for k in ["use","equip","unequip","give","drop"]:
         if k in item.actions:
-            actions.append([k,T.ACTION[k],""])
+            actions.append([k,"交接拟稿" if k=="give" else T.ACTION[k],""])
         if k=="use" and item.get("aid_ally") and host.state.party.size()>1:
             actions.append(["administer","给队友喂药",""])
     var sc=T.scroll(info,0,304,404,216)
@@ -306,8 +377,16 @@ func bag_select(id):
     buttons.custom_minimum_size=Vector2(383,ceili(actions.size()/2.)*65)
     for i in actions.size():
         var a=actions[i]
-        var button=T.button(buttons,a[1].left(10),(i%2)*196,int(i/2)*65,187,51,act.bind(a[0],id,a[2]),"teal" if a[0] in ["detail","custom"] else "flat",15)
+        var button=T.button(buttons,a[1].left(10),(i%2)*196,int(i/2)*65,187,51,act.bind(a[0],id,a[2]),"gold" if a[0]==host.target_mode else ("teal" if a[0] in ["transfer","equipment","custom"] else "flat"),15)
         button.tooltip_text=a[1]
+
+func transfer(id):
+    if not host.state.me.has("transfer_pending"):
+        host.toast("请重启桌主程序，再打开转移面板。")
+        return
+    var p=present("transfer","转移物品",948,665,"party")
+    transfer_panel=T.put(preload("res://ui/transfer.gd").new(),p,0,0,p.size.x,p.size.y)
+    transfer_panel.setup(host,id)
 
 func give(id,feed=false):
     var p=present("give","给队友喂药   ·   动作" if feed else "交给队友",561,417,"party")
@@ -324,7 +403,7 @@ func give(id,feed=false):
             close()
             host.draft({"verb":"use" if feed else "give","target":id,"to":member.id})
         )
-        Icon.portrait(b,member.face,10,6,60)
+        Icon.portrait(b,member.face,10,6,60,true,member.get("portrait",""))
         var e=host.entity(member.id)
         var where="%d 尺"%e.feet if e.has("feet") else member.location
         T.label(b,"%s      ·      %s      ·      %s"%[member.name,member.role,where],92,0,391,73,17)
@@ -344,50 +423,101 @@ func rest():
         T.label(b,["短休  ·  1 小时","长休  ·  8 小时"][i],74,9,423,36,19,T.STRAW,true)
         T.label(b,["可以说明要使用的生命骰。","可以说明守夜和扎营安排。"][i],74,45,414,36,15,T.MUTED)
 
-func join(url,_invite,nickname,role):
+func join(url,_invite,_nickname,_role):
     join_address=url
-    join_role=role
-    join_name=nickname
-    var p=present("join","暮影桌    /    加入冒险",612,465,"crest",true)
+    var p=present("join","暮影桌    /    选择角色",672,478,"crest",true)
     host.dock.show()
     host.dock.update_status()
-    T.flow(p,"在右下角粘贴团桌地址和你的席位码，用空格隔开。若已指定地址，只需粘贴席位码。",2,0,p.size.x-6,17,T.LIGHT,6)
-    T.label(p,"当前地址    "+url,2,89,p.size.x-5,32,15,T.GOLD)
-    T.label(p,"首次入桌时选择角色，重连会恢复原角色。",2,151,p.size.x-6,34,15,T.MUTED)
-    var cards=[]
-    for i in 4:
-        var btn=T.button(p,"",i*142,201,134,104,func():
-            join_role=i
-            for j in 4:
-                T.paint_button(cards[j],"tab" if j==i else "flat")
-        ,"tab" if role==i else "flat")
-        cards.append(btn)
-        Icon.portrait(btn,i,38,7,59)
-        T.centre(btn,T.ROLES[i],0,66,134,33,15)
-    T.label(p,"请仅加入可信任的团桌。席位码不会写入团志。",2,317,p.size.x-4,34,14,T.MUTED)
-    host.dock.editor.grab_focus()
+    T.label(p,url,2,0,p.size.x-5,32,15,T.GOLD)
+    T.flow(p,"点击角色进入团桌。要换一张桌，在右下角粘贴新地址并按 Enter。",2,48,p.size.x-6,16,T.LIGHT,6)
+    host.net.url=url
+    load_characters(p)
 
-func accept_invite(text):
-    var parts=text.replace("\n"," ").replace("\t"," ").split(" ",false)
-    var address=join_address
-    if parts.size()>=2 and parts[0].begins_with("http"):
-        address=parts[0]
-        parts.remove_at(0)
-    if not (address.begins_with("http://") or address.begins_with("https://")) or parts.size()!=1 or parts[0].length()<8:
-        host.toast("请粘贴团桌地址和席位码，用空格隔开。")
+func load_characters(p):
+    var status=T.label(p,"正在连接团桌…",2,95,p.size.x-6,32,15,T.MUTED)
+    host.net.send_request("/roles",{},func(ok,data):
+        if not is_instance_valid(p) or p!=body or kind not in ["join","switch"]:
+            return
+        if not ok:
+            status.text=data
+            T.button(p,"重新连接",0,153,155,42,func():
+                if kind=="join":
+                    join(join_address,"","",0)
+                else:
+                    switcher()
+            )
+            return
+        if data.roles.is_empty() or not data.roles[0].has("index"):
+            status.text="请桌主重启旧版服务以启用直接选角。"
+            return
+        status.text=data.title
+        join_cards(p,data.roles)
+    )
+
+func join_cards(p,roles):
+    var sc=T.scroll(p,0,140,p.size.x,p.size.y-140)
+    var grid=T.group(sc)
+    var columns=min(4,roles.size())
+    var step=(p.size.x-8)/columns
+    grid.custom_minimum_size=Vector2(p.size.x-16,ceil(float(roles.size())/columns)*121)
+    for i in roles.size():
+        var card=roles[i]
+        var active=host.state.get("me",{}).get("id","")==card.get("player","-")
+        var btn=T.button(grid,"",(i%columns)*step,floor(float(i)/columns)*121,step-8,112,func():
+            select_character(card,p)
+        ,"tab" if active else "flat")
+        btn.set_meta("character",card.get("player",""))
+        Icon.portrait(btn,int(card.index),step*.5-34,7,59,true,card.get("portrait",""))
+        T.centre(btn,card.name,0,66,step-8,24,15)
+        T.centre(btn,card.role,0,89,step-8,19,13,T.MUTED)
+
+func select_character(card,p):
+    if choosing or host.net.joining or host.net.unconfirmed:
+        return
+    choosing=true
+    host.net.send_request("/choose",{"role":int(card.index),"player":card.get("player")},func(ok,data):
+        choosing=false
+        if not is_instance_valid(p) or p!=body or kind not in ["join","switch"]:
+            return
+        if not ok:
+            host.toast(data,T.RED)
+            return
+        if host.state:
+            if not host.tokens.has(data.session):
+                host.tokens.append(data.session)
+            var idx=host.tokens.find(data.session)
+            if idx==host.seat:
+                close()
+            else:
+                host.change_seat(idx)
+        else:
+            host.dock.clear_editor()
+            host.login(join_address,data.session,"",int(card.index))
+    )
+
+func connect_address(text):
+    var address=text.strip_edges().get_slice("#",0).trim_suffix("/")
+    if not (address.begins_with("http://") or address.begins_with("https://")) or " " in address:
+        host.toast("请粘贴团桌网址。")
         return
     host.dock.clear_editor()
-    host.login(address,parts[0],join_name,join_role)
+    join(address,"","",0)
 
 func people():
-    var p=present("people","邀请同伴",637,444,"party")
-    T.flow(p,"同屏可轮换四个席位。更多同伴可用独立席位码加入，桌主在 vesper 目录生成后分别交给同伴。",0,2,p.size.x,17,T.LIGHT)
-    T.label(p,"桌主工具",0,88,442,32,15,T.GOLD)
-    T.label(p,"./dm -t "+OS.get_environment("VESPER_TABLE")+" invite",0,128,p.size.x,48,16,T.STRAW)
-    T.flow(p,"同伴可在入桌时粘贴地址和席位码。当前地址为 "+host.net.url+"。本机回环地址只能用于这台电脑。",0,196,p.size.x,15,T.MUTED,4)
-    T.label(p,"同机轮流游玩可用 ./run --local 2 启动。",0,281,p.size.x,34,15,T.TEAL)
+    var p=present("people","邀请同伴",637,380,"party")
+    T.flow(p,"让同伴用浏览器打开这张桌的局域网或 Tailscale 地址，点击角色即可进入。",0,2,p.size.x,17,T.LIGHT)
+    T.label(p,host.net.url,0,104,p.size.x,42,16,T.STRAW)
+    T.flow(p,"回环地址只能在本机使用。请只把团桌地址分享给可信的玩家。",0,172,p.size.x,15,T.MUTED,4)
 
 func switcher():
+    if host.visitor:
+        if host.net.unconfirmed:
+            host.toast("请等当前行动收到回执。")
+            return
+        var chooser=present("switch","选择角色",672,465,"party")
+        T.flow(chooser,"点击角色切换人物卡。两台设备选择同一个角色会共享进度。",2,12,chooser.size.x-6,16,T.LIGHT,6)
+        load_characters(chooser)
+        return
     if host.tokens.size()<2:
         people()
         return
@@ -397,7 +527,7 @@ func switcher():
     for i in host.tokens.size():
         var btn=T.button(p,"",0,56*i,p.size.x,47,func(): host.change_seat(i),"tab" if host.seat==i else "flat")
         T.centre(btn,"本地席位 %d"%int(i+1)+("    ·    当前" if host.seat==i else ""),0,0,p.size.x,47,16)
-    T.centre(p,"轮换前已收起草稿和行囊。独立设备请使用各自的席位码。",0,234,p.size.x,36,14,T.MUTED)
+    T.centre(p,"轮换前已收起草稿和行囊。同伴打开团桌网址即可选角。",0,234,p.size.x,36,14,T.MUTED)
 
 func help():
     var p=present("help","桌面操作",790,721,"help")
@@ -408,9 +538,9 @@ func help():
         ["右键拖动  /  Q、E","旋转镜头，往上或往下拖动以调整俯角。"],
         ["中键  /  滚轮  /  H","平移、缩放、复位。G 切换五尺网格。"],
         ["Tab  /  M  /  N  /  P","显示名称、平面图、已走路线、指出位置。"],
-        ["1 – 7  /  空格","按底栏编号选动作。空格拟定结束回合。"],
+        ["1 – 9  /  X  /  空格","按编号选动作，X 切换探索或战斗，空格拟定结束回合。"],
         ["F  /  B  /  D  /  R","细看选中物、行囊、投骰、提议休息。可直接改写骰式。"],
-        ["J","查看完整团志。想复盘时，直接告诉 DM。"],
+        ["I  /  J","装备与加值、查看完整团志。"],
         ["F2  /  Esc","切换本地席位，或取消选择、关闭窗口。"]
     ]
     for i in rows.size():
@@ -423,7 +553,8 @@ func help():
 func journal():
     var p=present("journal","本席完整团志",864,782,"book")
     journal_rows=[]
-    list=T.scroll(p,4,0,p.size.x-8,602)
+    host.dock.actions.toolbar(p,0)
+    list=T.scroll(p,4,45,p.size.x-8,557)
     journal_status=T.label(p,"读取中…",5,619,240,43,14,T.MUTED)
     T.button(p,"复制已读段落",413,618,174,45,func():
         DisplayServer.clipboard_set(format_journal())
@@ -448,7 +579,10 @@ func append_journal(events):
         if not journal_rows or int(journal_rows.back().n)<int(e.n):
             journal_rows.append(e)
     T.clear(list)
-    var text=T.flow(list,format_journal(),0,0,list.size.x-13,16,T.LIGHT,5)
-    text.custom_minimum_size=Vector2(list.size.x-13,text.size.y)
+    var lines=T.group(list)
+    var y=5.
+    for e in journal_rows:
+        y=host.dock.actions.row(lines,e,y,list.size.x-28)
+    lines.custom_minimum_size=Vector2(list.size.x-13,y)
     list.set_deferred("scroll_vertical",prev)
     journal_status.text="已读取 %d 条记录"%journal_rows.size()+("    ·    已到末尾" if events.size()<100 else "")

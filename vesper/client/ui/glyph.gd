@@ -6,6 +6,7 @@ var icon="star"
 var ink=Color(T.GOLD)
 var thickness=1.56
 var field=-1
+var portrait_art=""
 var angle=0.
 var highlighted=false
 
@@ -17,9 +18,12 @@ static func add(p:Node,k:String,x,y,sz,col=T.GOLD,stroke=1.5):
     g.thickness=stroke
     return T.put(g,p,x,y,sz,sz)
 
-static func portrait(p:Node,index,x,y,sz,active=true):
+static func portrait(p:Node,index,x,y,sz,active=true,art=""):
     var g=add(p,"portrait",x,y,sz)
     g.field=int(index)
+    if art in ["elaine","meo","giff"]:
+        g.portrait_art=art
+        g.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
     g.highlighted=active
     return g
 
@@ -51,6 +55,54 @@ func _draw():
     var scale_factor=size.x/24.
     draw_set_transform(Vector2.ZERO,0.,Vector2.ONE*scale_factor)
     match icon:
+        "charm":
+            line([12,21,3,13,2,8,4,5,8,4,12,7,16,4,20,5,22,8,21,13,12,21])
+            line([12,9,13,12,16,13,13,14,12,17,11,14,8,13,11,12,12,9])
+        "blink":
+            circ(12,12,10,0,2.17,4.11)
+            circ(12,12,10,0,-.97,.97)
+            line([7,9,11,12,7,15])
+            line([13,8,18,12,13,16])
+        "frost":
+            for i in 6:
+                var a=Vector2.from_angle(i*PI/3-PI/2)
+                var o=Vector2(12,12)
+                draw_line(o,o+a*10,ink,thickness,true)
+                for dir in [-1,1]:
+                    draw_line(o+a*5,o+a*8+a.orthogonal()*3*dir,ink,thickness,true)
+        "search":
+            circ(10,10,7)
+            line([15,15,22,22])
+            line([7,10,13,10])
+            line([10,7,10,13])
+        "fist":
+            line([4,13,4,7,8,7,8,4,12,4,12,3,16,3,16,6,20,6,20,16,16,21,8,21,4,17,4,11,13,11,13,14,9,14])
+            for x in [8,12,16]:
+                line([x,11,x,6])
+        "smite":
+            line([3,21,19,5])
+            line([10,18,6,14])
+            line([11,16,21,7,21,3,17,3,8,13])
+            line([4,2,4,9])
+            line([1,6,7,6])
+            line([18,15,18,22])
+            line([14,19,22,19])
+        "spear":
+            line([2,22,15,9,13,7,22,2,17,11,15,9])
+            line([7,14,10,17])
+        "key":
+            circ(16,8,6)
+            dot(18,6,1.3)
+            line([14,14,6,22,2,22,2,17,5,16,6,13,9,12,10,10])
+        "paw":
+            line([6,17,9,12,12,11,15,12,18,17,18,20,15,21,12,20,9,21,6,20,6,17])
+            for pos in [[5,9],[11,5],[18,8]]:
+                circ(pos[0],pos[1],2.3)
+        "pistol":
+            line([2,6,21,6,21,10,11,10,8,19,3,19,6,11,2,10,2,6])
+            line([10,14,14,14,15,10])
+            line([5,6,4,3])
+            line([17,6,17,4])
         "mic":
             circ(12,5,3,0,PI,TAU)
             line([9,5,9,11])
@@ -70,11 +122,15 @@ func _draw():
             var points=PackedVector2Array()
             var uv=PackedVector2Array()
             var off=Vector2(.25+(field%2)*.5,.25+(field/2)*.5)
+            var radius=.241
+            if portrait_art:
+                off=Vector2(.47,.41) if portrait_art=="elaine" else Vector2(.5,.5)
+                radius=.405 if portrait_art=="elaine" else .499
             for i in range(56):
                 var v=Vector2.from_angle(TAU*i/56.)
                 points.append(Vector2(12,12)+v*10.73)
-                uv.append(off+v*.241)
-            draw_colored_polygon(points,Color.WHITE,uv,K.texture("faces"))
+                uv.append(off+v*radius)
+            draw_colored_polygon(points,Color.WHITE,uv,K.texture(portrait_art if portrait_art else "faces"))
             circ(12,12,10.83,.23,0,TAU,Color(T.BRONZE))
         "rose":
             var fade=Color(ink,ink.a*.58)
@@ -107,6 +163,32 @@ func _draw():
             for s in [-1,1]:
                 for t in [-1,1]:
                     dot(12+6*s,12+6*t,.89)
+        "armor":
+            line([4,4,8,2,12,6,16,2,20,4,22,10,18,11,17,20,12,22,7,20,6,11,2,10,4,4])
+            line([6,11,6,7])
+            line([18,11,18,7])
+            line([7,15,12,17,17,15])
+            line([8,8,12,11,16,8])
+        "helm":
+            circ(12,10,8,0,PI,TAU)
+            line([4,10,6,21,10,19,10,13,5,10,12,12,19,10,14,13,14,19,18,21,20,10])
+            line([12,2,12,9])
+        "ring":
+            circ(12,15,7)
+            line([7,5,9,2,15,2,17,5,12,10,7,5,17,5])
+        "neck":
+            line([3,3,6,11,12,14,18,11,21,3])
+            line([12,14,16,18,12,22,8,18,12,14])
+        "cloak":
+            line([8,8,9,3,12,2,15,3,16,8,21,21,12,19,3,21,8,8,12,12,16,8])
+            line([9,20,12,12,15,20])
+        "belt":
+            line([2,7,22,7,22,17,2,17,2,7])
+            line([9,6,15,6,15,18,9,18,9,6])
+            line([12,12,16,12])
+        "hammer":
+            line([5,19,14,9,16,11,7,21,5,21,5,19])
+            line([11,8,16,3,22,9,17,14,11,8])
         "sword":
             line([7,15,17,3,22,2,21,7,9,17])
             line([19,5,8,16],1.)

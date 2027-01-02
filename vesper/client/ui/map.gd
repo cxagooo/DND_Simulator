@@ -62,6 +62,14 @@ func _draw():
         var origin=base+origins[room.id]*pitch
         panels.append([Rect2(origin,span),room])
         draw_rect(Rect2(origin,span),Color("1b2829" if room.id==state.room.id else "192428"))
+        var terrain=room.get("terrain",{})
+        var road=terrain.get("land",{}).get("road",[])
+        if road:
+            draw_rect(Rect2(origin+Vector2(road[0]*pitch,0),Vector2((road[1]-road[0])*pitch,span.y)),Color("50402e"))
+        if terrain.has("land"):
+            for platform in terrain.get("platforms",[]):
+                var p=Vector2(platform.at[0],platform.at[1])
+                draw_rect(Rect2(origin+p*pitch,Vector2(platform.size[0],platform.size[1])*pitch),Color("785039"))
         for xy in room.get("void",[]):
             draw_rect(Rect2(origin+Vector2(xy[0],xy[1])*pitch,Vector2.ONE*pitch),Color(T.DARK))
         for i in w:
