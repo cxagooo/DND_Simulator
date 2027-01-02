@@ -29,7 +29,7 @@ class ToolsInTemporaryTable(unittest.TestCase):
     def test_skill_workflow(self):
         stats=self.dm("init","--start","reprise")
         self.assertEqual(stats["seats"],[])
-        key=self.dm("invite")["invite"]
+        key=self.table.choose(0)
         self.table.join(key)
         self.assertEqual(self.dm("status")["seats"][0]["hp"],4)
         self.assertIn("elder",dumps(self.dm("view","p1")))
@@ -58,7 +58,7 @@ class ToolsInTemporaryTable(unittest.TestCase):
 
     def test_new_declaration_workflow(self):
         self.dm("init","--start","reprise")
-        token=self.dm("invite")["invite"]
+        token=self.table.choose(0)
         self.table.join(token)
         req=self.table.declare(token,"cli-declare","我拿出画卷。")["receipt"]
         q=req["request"]
@@ -72,13 +72,17 @@ class ToolsInTemporaryTable(unittest.TestCase):
         self.assertEqual(self.dm("sync")["rev"],self.dm("status")["rev"])
         self.assertIn("画卷落到你手中。",(self.table.path.parent/"journal.md").read_text())
 
+    def test_player_access_needs_no_invitation_commands(self):
+        self.assertNotIn("invite",self.command("./dm","--help"))
+        self.assertNotIn("--invite",self.command("./run","--help"))
+
     def test_renew_local(self):
         self.dm("init","--start","reprise")
-        key=self.dm("invite")["invite"]
+        key=self.table.invite()
         self.table.join(key)
         path=self.table.path.parent/"local-1.key"
         path.write_text(key)
-        key2=self.dm("renew","p1")["invite"]
+        key2=self.table.renew("p1")
         self.assertRaises(RuleError,self.table.view,key)
         self.assertEqual(path.read_text(),key2)
         self.assertEqual(self.table.join(key2)["me"]["id"],"p1")

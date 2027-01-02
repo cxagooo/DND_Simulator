@@ -35,29 +35,31 @@ def main():
     cli.add_argument("--book",type=Path,help="指定主持私有的原模组 PDF 或文本，PDF 需 Poppler")
     cli.add_argument("--dm-skill",type=Path,action="append",default=[],help="补充可信主持 Skill 目录或文件，可重复")
     cli.add_argument("--start",help="首次建桌的开局，默认 main")
-    cli.add_argument("--bind",default="127.0.0.1",help="默认仅本机。受信任的局域网可指定网卡地址")
+    cli.add_argument("--bind",default="0.0.0.0",help="默认监听所有 IPv4 网卡。仅本机使用时指定 127.0.0.1")
     cli.add_argument("--port",type=int,default=8274)
+    cli.add_argument("--tailscale",action="store_true",help="为本桌配置持久的 Tailscale Serve HTTPS 443 入口，保留原有地址")
     cli.add_argument("--serve",action="store_true",help="只运行团桌服务器")
-    cli.add_argument("--invites",type=int,default=0,help="在桌主终端打印几个新席位码")
     cli.add_argument("--local",type=int,choices=range(1,5),default=1,help="同屏轮流使用的本地席位数")
     cli.add_argument("--join",metavar="URL",help="只启动远端玩家客户端")
-    cli.add_argument("--invite",default=os.getenv("VESPER_INVITE",""),help="由桌主分发的持久席位码")
-    cli.add_argument("--role",type=int,choices=range(4),default=0,help="0 牧师，1 游侠，2 法师，3 盾卫")
+    cli.add_argument("--role",type=int,choices=range(4),default=0,help="首席卡号，从 0 起。黑路 0 伊莲、1 米欧、2 快乐的河马，通用 0 牧师、1 游侠、2 法师、3 盾卫")
     cli.add_argument("--name",default="",help="首次加入时取名")
     mode=cli.add_mutually_exclusive_group()
-    mode.add_argument("--codex",dest="codex",action="store_true",help="由本机 Codex 主持，每次发送使用模型额度（默认）")
-    mode.add_argument("--manual",dest="codex",action="store_false",help="由本地 Codex 会话或桌主接管收件箱")
-    cli.set_defaults(codex=True)
+    mode.add_argument("--codex",dest="co_dm",action="store_false",help="由本机 Codex 自动主持，每次发送使用模型额度")
+    mode.add_argument("--co-dm",action="store_true",help="开启人类 DM 主持台，Enter 生成，逐次批准回复和工具")
+    mode.add_argument("--manual",dest="codex",action="store_false",help="人类 DM 用主持台或本地收件箱直接主持，不启动 Agent")
+    cli.set_defaults(codex=True,co_dm=None)
     cli.add_argument("--model",help="可选 Codex 模型")
     cli.add_argument("--effort",choices=EFFORTS,help="指定主 DM 推理强度，省略时沿用本桌设置，初始为 high")
     cli.add_argument("--voice",choices=VOICES,default="default",help="自动主持的口吻，classic 关闭口吻 Skill")
     cli.add_argument("--physical",action="store_true",help="允许本桌在个人 d20 检定中上报实体骰面，此设置会保留")
     cli.add_argument("godot",nargs=argparse.REMAINDER,help="用 -- 隔开的 Godot 参数")
     args=cli.parse_args()
-    require(args.invites>=0,"邀请人数不能为负数")
+    if args.tailscale:
+        require(not args.join and args.bind=="0.0.0.0" and args.port!=0,
+                "--tailscale 需要本机开团、默认监听地址和固定端口")
     if args.reconnect:
         require(args.web and args.table and not (args.start or args.module or args.physical or args.join
-                or args.lobby or args.serve or args.invites or args.name),"仅支持 --web -t 已有桌名 --reconnect")
+                or args.lobby or args.serve or args.name),"仅支持 --web -t 已有桌名 --reconnect")
     opts=args.godot[1:] if args.godot and args.godot[0]=="--" else args.godot
     if args.web and not args.serve:
         from server.browser import launch
@@ -70,15 +72,19 @@ def main():
     if args.join:
         url=args.join.rstrip("/")
         require(urllib.parse.urlsplit(url).scheme in ("http","https"),"请提供含 http:// 的地址")
-        return godot(args,url,[args.invite] if args.invite else [],opts)
+        return godot(args,url,[],opts)
     table=prepare(args)
     host=Host(table,(args.bind,args.port),"codex" if args.codex else "manual")
     url=f"http://{args.bind if args.bind!='0.0.0.0' else '127.0.0.1'}:{host.server_port}"
     tokens,worker=start(table,args,url)
-    host.local_seats,host.worker=tokens,worker
+    host.attach(table,tokens,worker,url)
+    host.enable_https(args.tailscale)
     server=threading.Thread(target=host.serve_forever,daemon=True)
     server.start()
     try:
+        if worker and worker.review and not args.no_open and not args.serve:
+            import webbrowser
+            webbrowser.open(worker.review.url(url),new=2)
         if args.serve:
             while server.is_alive():
                 server.join(1)

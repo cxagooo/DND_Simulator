@@ -1,5 +1,7 @@
 """Run with VESPER_LOOPBACK=1. Only opens an ephemeral local socket."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
@@ -43,6 +45,85 @@ class Multiplayer(unittest.TestCase):
             payload=json.load(response)
             self.assertEqual(response.status,status,payload.get("error",""))
             return payload.get("data",payload)
+    def test_share_journal_and_seat_notebook(self):
+        event=self.t.direct([dict(op="journal",to="p1",text="地图藏在抽屉里。")])["events"][-1]
+        selection=dict(uid="selected",ids=[event["n"]])
+        for i in (1,4):
+            self.post(i,"journal/share",dict(selection,to="team"),409)
+            self.post(i,"notebook",selection,409)
+        self.post(0,"journal/share",dict(selection,to="team",text="伪造正文"),409)
+        self.post(0,"journal/share",dict(selection,to=["p2","p4"]))
+        for i in (1,3):
+            line=self.post(i,"journal")["events"][-1]
+            self.assertEqual((line["text"],line["shared_by"]),(event["text"],"p1"))
+            self.assertEqual(self.post(i,"view")["waiting"],0)
+        self.assertNotIn(event["text"],dumps(self.post(2,"view")))
+        text="随手记"*3000
+        self.post(0,"notebook",dict(version=0,text=text))
+        self.assertEqual(self.post(0,"notebook")["text"],text)
+        self.assertEqual(self.post(1,"notebook")["text"],"")
+        self.post(0,"notebook",dict(version=0,text="旧版本"),409)
+        self.post(0,"journal/share",dict(selection,uid="broadcast",to="team"))
+        self.assertEqual(self.post(2,"view")["dialogue"][-1]["text"],event["text"])
+
+    def test_reuse_connection_for_polls_but_check_each_seat(self):
+        connection=HTTPConnection("127.0.0.1",self.host.server_port,timeout=3)
+        self.addCleanup(connection.close)
+        def view(key,status=200):
+            connection.request("POST","/view",body=b"{}",headers={
+                "Content-Type":"application/json","Authorization":"Bearer "+key})
+            response=connection.getresponse()
+            self.assertEqual(response.status,status)
+            return json.loads(response.read())
+        self.assertEqual(view(self.keys[0])["data"]["me"]["id"],"p1")
+        sock=connection.sock
+        self.assertIsNotNone(sock)
+        self.assertEqual(view(self.keys[1])["data"]["me"]["id"],"p2")
+        self.assertIs(connection.sock,sock)
+        self.assertFalse(view("invalid",409)["ok"])
+        self.assertIsNone(connection.sock)
+
+    @contextmanager
+    def reset_connection(self):
+        import socket
+        import struct
+        client=HTTPConnection("127.0.0.1",self.host.server_port,timeout=3)
+        self.addCleanup(client.close)
+        closed=threading.Event()
+        process=self.host.process_request_thread
+        def serve(sock,address):
+            process(sock,address)
+            closed.set()
+        with patch.object(self.host,"handle_error",wraps=self.host.handle_error) as errors, \
+             patch.object(self.host,"process_request_thread",serve):
+            client.connect()
+            yield client
+            self.assertIsNotNone(client.sock)
+            # Close with TCP RST instead of an orderly EOF.
+            client.sock.setsockopt(socket.SOL_SOCKET,socket.SO_LINGER,
+                                   struct.pack("hh" if os.name=="nt" else "ii",1,0))
+            client.close()
+            self.assertTrue(closed.wait(3))
+            errors.assert_not_called()
+
+    def test_reset_during_first_request_line(self):
+        with self.reset_connection() as client:
+            client.send(b"GET /")
+        self.assertEqual(self.post(0,"view")["waiting"],0)
+
+    def test_reset_between_requests_closes_only_that_connection(self):
+        action=dict(text="我听听门外。",uid="reset-between",rev=self.t.state()["rev"])
+        with self.reset_connection() as client:
+            client.request("POST","/declare",body=dumps(action).encode(),headers={
+                "Content-Type":"application/json","Authorization":"Bearer "+self.keys[0]})
+            with client.getresponse() as response:
+                self.assertEqual(response.status,200)
+                receipt=json.load(response)["data"]["receipt"]
+        replay=self.post(0,"declare",action)["receipt"]
+        self.assertEqual(replay["request"],receipt["request"])
+        self.assertEqual(self.post(0,"view")["waiting"],1)
+        self.assertEqual(self.post(1,"view")["waiting"],0)
+
     def test_ten_players_share_a_board_but_not_private_words(self):
         for i in range(4,10):
             self.keys.append(self.t.invite())

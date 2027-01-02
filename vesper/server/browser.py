@@ -19,17 +19,25 @@ from .store import ROOT
 
 WEB=ROOT/"web"
 # This is a fixed list. No URL segment is used to construct a path on disk.
-SOURCES={p:WEB/p for p in ("index.html","style.css","app.js","net.js","dictation.js","agents.js","drafts.js","world.js",
-         "miniatures.js","board.js","dice.js","icons.js","hud.js","dialogs.js","lobby.js","map.js","mark.svg",
+SOURCES={p:WEB/p for p in ("index.html","style.css","app.js","dm.html","dm.js","dm.css","net.js","dictation.js","agents.js","drafts.js","world.js",
+         "miniatures.js","board.js","dice.js","icons.js","hud.js","journal.js","dialogs.js","equipment.js","equipment.css","transfer.js","transfer.css","lobby.js","map.js","mark.svg",
          "vendor/three.module.js","vendor/three.LICENSE")}
-SOURCES.update({"art/"+p+".png":ROOT/"client"/"art"/(p+".png") for p in ("ancestor","family","rug","faces")})
+for name in ("ancestor","family","rug","faces","elaine","meo","giff"):
+    SOURCES[f"art/{name}.png"]=ROOT/"client"/"art"/(name+".png")
+    SOURCES[f"art/{name}.webp"]=WEB/"assets"/(name+".webp")
 SOURCES["library.json"]=WEB/"assets"/"library.json.gz"
 MIME={"html":"text/html; charset=utf-8","js":"text/javascript; charset=utf-8",
-      "css":"text/css; charset=utf-8","json":"application/json","png":"image/png","svg":"image/svg+xml"}
+      "css":"text/css; charset=utf-8","json":"application/json","png":"image/png","webp":"image/webp","svg":"image/svg+xml"}
 
 def static(handler,head=False):
     url=handler.path.split("?",1)[0]
     key="index.html" if url=="/" else url[1:]
+    vary="Accept-Encoding"
+    if key.endswith(".png"):
+        vary="Accept, Accept-Encoding"
+        variant=key[:-4]+".webp"
+        if "image/webp" in handler.headers.get("Accept","") and variant in SOURCES and SOURCES[variant].is_file():
+            key=variant
     path=SOURCES.get(key)
     if not path or not path.is_file() or path.is_symlink():
         handler.send_error(404)
@@ -41,7 +49,7 @@ def static(handler,head=False):
     if etag in (v.strip() for v in handler.headers.get("If-None-Match","").split(",")):
         handler.send_response(304)
         handler.send_header("ETag",etag)
-        handler.send_header("Vary","Accept-Encoding")
+        handler.send_header("Vary",vary)
         handler.end_headers()
         return
     raw=path.read_bytes()
@@ -58,7 +66,7 @@ def static(handler,head=False):
     handler.send_header("Content-Length",str(len(raw)))
     if zipped:
         handler.send_header("Content-Encoding","gzip")
-    handler.send_header("Vary","Accept-Encoding")
+    handler.send_header("Vary",vary)
     handler.send_header("Cache-Control","no-cache" if key=="index.html" else "private, max-age=0, must-revalidate")
     handler.send_header("X-Content-Type-Options","nosniff")
     handler.send_header("Referrer-Policy","no-referrer")
@@ -66,7 +74,7 @@ def static(handler,head=False):
     handler.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'")
     handler.end_headers()
     if not head:
-        handler.wfile.write(raw)
+        handler.write_body(raw)
 
 @lru_cache(maxsize=1)
 def details():
@@ -103,9 +111,7 @@ class Desk:
         seats,worker=session.start(table,args,self.url)
         self.worker=worker
         self.seats=seats
-        self.host.local_seats,self.host.worker=seats,worker
-        self.host.bridge="codex" if args.codex else "manual"
-        self.host.table=table
+        self.host.attach(table,seats,worker,self.url)
         self.spec=None
 
     def request(self,address,token,path,data):
@@ -121,13 +127,13 @@ class Desk:
                     from .primitives import string
                     args.name=string(data["name"],12)
                 self.open(args)
-            elif path=="/desk/invite":
-                require(self.host.table,"请先开团")
-                return dict(seat=self.host.table.invite())
             else:
                 require(path=="/desk","未知入口")
             if self.host.table:
-                return dict(table=self.host.table.path.parent.name,seats=self.seats)
+                data=dict(table=self.host.table.path.parent.name,seats=self.seats)
+                if self.host.review:
+                    data["dm"]=self.host.review.key
+                return data
             self.spec=lobby.menu(self.args)
             # Previews use exactly the player scene format. Suppress audit records.
             for card in self.spec["starts"]:
@@ -148,8 +154,6 @@ def launch(args):
         parts=urlsplit(args.join)
         require(parts.scheme in ("http","https") and parts.hostname and not parts.username,"请提供团桌地址")
         url=parts._replace(fragment="").geturl().rstrip("/")+"/"
-        if args.invite:
-            url+="#"+urlencode(dict(seat=args.invite,name=args.name,role=args.role))
         show(url,not args.no_open)
         return 0
     local=args.bind in ("127.0.0.1","localhost","0.0.0.0")
@@ -162,9 +166,9 @@ def launch(args):
         try:
             if not args.lobby and (args.table or args.start):
                 desk.open(args)
-            fragment={"host":desk.key} if local else {"seat":desk.seats}
+            host.enable_https(getattr(args,"tailscale",False))
             print("暮影桌 · Three.js  /  Ctrl+C 关闭服务",flush=True)
-            show(url+"/#"+urlencode(fragment,doseq=True),not args.no_open,background=True)
+            show(url+"/"+("#"+urlencode({"host":desk.key}) if local else ""),not args.no_open,background=True)
             host.serve_forever(poll_interval=.25)
         finally:
             if desk.worker:

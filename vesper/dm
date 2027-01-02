@@ -24,7 +24,7 @@ def main():
     cli.add_argument("-t","--table",default=os.getenv("VESPER_TABLE","house"))
     cli.add_argument("-c","--compact",action="store_true")
     sub=cli.add_subparsers(dest="tool",required=True)
-    for name in ("catalog","status","inbox","invite","mcp","sync","agent"):
+    for name in ("catalog","status","inbox","mcp","sync","agent"):
         sub.add_parser(name)
     sub.add_parser("character").add_argument("player")
     sub.add_parser("notes").add_argument("--player")
@@ -37,7 +37,6 @@ def main():
     builder.add_argument("--out",required=True)
     builder.add_argument("overlays",nargs="+",type=argument)
     sub.add_parser("backup").add_argument("path")
-    sub.add_parser("renew").add_argument("player")
     sub.add_parser("wait").add_argument("--seconds",type=int,default=90)
     sub.add_parser("view").add_argument("player")
     photo=sub.add_parser("frame",help="另行渲染一次席位快照，不操作玩家窗口")
@@ -121,8 +120,6 @@ def main():
             os.chmod(a.out,0o600)
             fp.write(value.pop("png"))
         value["path"]=str(a.out)
-    elif a.tool in ("renew","invite"):
-        value={"invite":t.invite() if a.tool=="invite" else t.renew(a.player)}
     elif a.tool=="wait":
         until=time.monotonic()+min(3600,max(a.seconds,1))
         while not (value:=host_call(t,"inbox",{})) and time.monotonic()<until:

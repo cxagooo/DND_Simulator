@@ -1,5 +1,9 @@
 # DND Simulator
 
+## 暮影桌 Vesper · 黑路
+
+从仓库根目录运行 `./vesper/black-road` 打开浏览器，或用 `./vesper/black-road --godot`。选绿洲开局。见[黑路开团说明](vesper/docs/black-road.md)。
+
 ## 暮影桌 Vesper · 死亡之屋
 
 在浏览器或 Godot 里开一张 1–4 人的三维团桌，由 Codex 主持。开门后可以直接看到相邻房间，点选动作会在同一输入框起草宣告。也可以直接写下自己的做法。
