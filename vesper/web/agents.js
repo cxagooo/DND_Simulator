@@ -32,7 +32,7 @@ export async function openAgents(ui,root){
     root.innerHTML='<div class="agent-levels">'+Object.entries(roles).map(([role,label])=>
       '<label>'+label+'<select data-role="'+role+'">'+Object.entries(levels).map(([key,name])=>
         '<option value="'+key+'"'+(first.levels[role]===key?' selected':'')+'>'+name+' · '+key+'</option>').join('')+'</select></label>').join('')+
-      '</div><small>下一条宣告或新任务生效。仅桌主可见，含幕后资料。Codex 录音仅留到停服。记录引擎与 Codex 之间的原文，模型内部上下文与私有推理不可见。</small>'+
+      '</div><small><strong data-pool></strong>下一条宣告或新任务生效。仅桌主可见，含幕后资料。Codex 录音仅留到停服。记录引擎与 Codex 之间的原文，模型内部上下文与私有推理不可见。</small>'+
       '<section class="agent-calls"><div class="agent-log"><nav><b>调用记录</b><button data-new>较新</button><button data-old>较早</button></nav><div class="agent-rows"></div></div>'+
       '<div class="agent-inspect"><nav><b></b><button data-prev>同会话上次</button><button data-raw>JSON</button><button data-copy>复制</button></nav><article></article></div></section>';
     const get=sel=>root.querySelector(sel);
@@ -82,6 +82,9 @@ export async function openAgents(ui,root){
     }
     function list(data){
       live=data.live||{};
+      const pool=data.pool;
+      get('[data-pool]').textContent=pool?
+        '一级池执行 '+pool.running.length+' · 分流 '+pool.checking.length+' · 二级池等待 '+Object.keys(pool.waiting).length+'　':'';
       for(const field of root.querySelectorAll('[data-role]')){
         const role=field.dataset.role;
         if(!field.disabled&&field!==document.activeElement)field.value=first.levels[role]=data.levels[role];

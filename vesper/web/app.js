@@ -1,7 +1,7 @@
 import {World} from './world.js';
-import {library,clamp} from './miniatures.js';
+import {library,clamp,picturesReady} from './miniatures.js';
 import {Link,post} from './net.js';
-import {words,combine,all,targets,visible} from './drafts.js';
+import {words,combine,all,targeting,visible} from './drafts.js';
 import {Lobby} from './lobby.js';
 import {Dialogs} from './dialogs.js';
 import {showDice,clearDice} from './dice.js';
@@ -18,9 +18,15 @@ class Tabletop {
   seat=0;
   hoverCache=new Map();
   labels=new Map();
-  constructor(){
+  constructor(Journal){
     this.world=new World($('scene'));
     this.dialog=new Dialogs(this);
+    // A running older host can serve app.js before journal.js is allowlisted.
+    this.journal=Journal?new Journal(this):{
+      clear(){},
+      sync(){document.querySelectorAll('.pick').forEach(label=>label.hidden=true);},
+      open(root){root.textContent='请重启桌主程序，再刷新页面使用共享和笔记。';},
+    };
     this.lobby=new Lobby(this);
     this.world.padding=()=>{
       const mobile=matchMedia('(max-width: 800px)').matches;
@@ -35,7 +41,10 @@ class Tabletop {
     this.world.onPick=(hit,event)=>this.pick(hit,event);
     this.world.onHover=(hit,x,y)=>this.hover(hit,x,y);
     this.world.onFrame=()=>this.positionLabels();
-    this.world.onCamera=yaw=>{const north=$('north');if(north)north.style.transform='rotate('+(-yaw)+'rad)';};
+    this.world.onCamera=yaw=>{
+      const north=$('north'),up=this.v?.room.terrain?.land?.up||'N';
+      if(north)north.style.transform='rotate('+(yaw+'NWSE'.indexOf(up)*Math.PI/2)+'rad)';
+    };
     this.link.update=v=>this.update(v);
     this.link.preview=hud.preview;
     this.link.status=()=>hud.status(this.link);
@@ -51,7 +60,16 @@ class Tabletop {
     $('open-book').insertAdjacentHTML('afterbegin',icon('book',21));
     // An already-running older host can serve this file but not the new module.
     import('./dictation.js').then(({Dictation})=>{
-      this.dictation=new Dictation(this);
+      this.dictation=new Dictation({
+        ready:()=>this.v&&!this.dialog.kind,
+        read:(path,pcm)=>this.link.read(path,pcm),
+        status:note=>{this.link.voiceNote=note;this.link.status();},
+        toast:message=>this.toast(message),
+        accept:(text,direct)=>{
+          if(direct&&!this.link.pending&&!this.link.busy&&!this.dialog.kind)this.link.submit('/declare',{text});
+          else this.prefill(text,true,true);
+        }
+      });
     }).catch(()=>{
       $('dictation').disabled=true;
       $('mic').innerHTML=icon('mic',20);
@@ -97,8 +115,13 @@ class Tabletop {
     const moved=fresh||v.room.id!==this.v.room.id;
     const last=this.v;
     this.v=v;
+    if(fresh||!!last.round!==!!v.round)this.quickPage=v.round?'combat':'explore';
+    if(last?.me.quickbar?.entries[this.mode]&&!v.me.quickbar?.entries[this.mode])this.mode='';
+    if(this.dialog.kind==='more'&&!moved&&JSON.stringify(last.me.quickbar)!==JSON.stringify(v.me.quickbar))
+      this.dialog.show('more');
     this.items=new Map(all(v).map(e=>[e.id,e]));
     if(fresh){
+      this.journal.clear();
       document.body.dataset.phase='play';
       document.title=v.title+' · 暮影桌';
       $('entrance').hidden=true;$('entrance').innerHTML='';
@@ -120,8 +143,13 @@ class Tabletop {
     if(!this.world.pieces.has(this.selected))this.selected='';
     if(v.ticket.id&&v.ticket.id!==last?.ticket.id)this.mode=this.selected='';
     hud.header(this);hud.toolbar(this);hud.ticket(v);hud.selection(this);
-    hud.status(this.link);hud.journal(v,fresh);
+    hud.status(this.link);hud.journal(v,fresh,this.journal);
     this.makeLabels();
+    this.dialog.transfer?.sync();
+    if(this.dialog.equipment){
+      this.dialog.equipment.sync();
+      this.dialog.equipment.render();
+    }
     if(['map','bag','routes','sheet','give','administer'].includes(this.dialog.kind))
       this.dialog.show(this.dialog.kind,this.dialog.id);
     if(this.dialog.kind==='detail'){
@@ -139,7 +167,7 @@ class Tabletop {
     layer.replaceChildren();this.labels.clear();
     if(!this.v)return;
     for(const e of visible(this.v)){
-      if(!this.showNames&&!['player','foe','npc'].includes(e.kind))continue;
+      if(!this.showNames&&(e.quiet||!['player','foe','npc'].includes(e.kind)))continue;
       const label=document.createElement('span');
       label.className='tag '+(e.kind==='foe'?'enemy':e.kind==='player'?'hero':'');
       label.textContent=e.name+(e.id===this.v.me.id?' · 你':'');
@@ -208,10 +236,10 @@ class Tabletop {
     if(key===this.hoverKey){position();return;}
     this.hideHint();this.hoverKey=key;
     const e=this.find(hit.id);
-    if(this.mode==='cloud'||this.mode==='pin'){
+    if(targeting(this.v.me,this.mode)==='point'){
       if(!hit.at)return show('请选择地图上的位置。');
       this.world.preview(hit,null,this.mode==='cloud');
-      return show(this.mode==='cloud'?'云雾术 · 半径 20 尺':'标记此处');
+      return show(this.mode==='cloud'?'云雾术 · 半径 20 尺':this.mode==='pin'?'标记此处':this.v.me.quickbar.entries[this.mode].label+' · 选择位置');
     }
     if(e){
       this.world.highlighted=e.id;this.world.dirty();
@@ -248,7 +276,7 @@ class Tabletop {
     editor.blur();
     this.hideHint();
     if(!hit)return this.select('');
-    if(['cloud','pin'].includes(this.mode)){
+    if(targeting(this.v.me,this.mode)==='point'){
       if(!hit.at)return this.toast('请选择地图上的位置。');
       return this.draft({verb:this.mode,at:hit.at,room:hit.room},ev);
     }
@@ -289,7 +317,7 @@ class Tabletop {
   }
   send(){
     const text=editor.value.trim();
-    if(!this.v)return this.lobby.join(text).catch(error=>this.toast(error.message));
+    if(!this.v)return;
     if(!text){
       if(hud.status(this.link))this.link.submit('/retry',{});
       else editor.focus();
@@ -301,28 +329,48 @@ class Tabletop {
   action(k,ev={},id='',arg=''){
     if(k==='send')return this.send();
     if(!this.v)return;
+    if(k==='agents'&&this.link.dm){
+      window.open('/dm.html#dm='+encodeURIComponent(this.link.dm),'_blank','noopener,noreferrer');
+      return;
+    }
     const v=this.v,d=this.dialog;
+    if(k==='quick-page'&&v.me.quickbar){
+      const page=id||(this.quickPage==='explore'?'combat':'explore');
+      if(page!==this.quickPage){
+        this.quickPage=page;
+        this.select('');
+      }
+      return;
+    }
     if(k==='exit'){
       if(d.kind)d.close();else this.select('');
       return;
     }
+    if(k.startsWith('transfer-'))return d.transfer?.action(k,id);
+    if(k.startsWith('gear-'))return d.equipment?.action(k,id);
+    if(k==='note-clear')return this.journal.clear();
+    if(k==='note-add')return d.show('notebook','append');
+    if(k==='note-team'||k==='note-chosen')return this.journal.share(k==='note-team');
     if(d.show(k,id))return;
     const target=id||this.selected;
     switch(k){
-      case 'invite':return d.invite();
       case 'square':
         d.close();
         return this.pick({room:id,at:arg.split(',').map(Number)},ev);
       case 'seat':return this.changeSeat(Number(id)).catch(error=>this.toast(error.message));
       case 'player':
-        if(this.mode&&targets.has(this.mode))return this.draft({verb:this.mode,target:id},ev);
+        if(targeting(v.me,this.mode)==='target')return this.draft({verb:this.mode,target:id},ev);
         if(!this.find(id))return this.toast(v.party.find(p=>p.id===id)?.location||'远处');
         if(!this.mode&&id===v.me.id)return d.show('sheet');
         // Fall through for a targetable party member.
       case 'passage':case 'select':
         if(!this.find(id))return;
         d.close();
-        if(this.mode&&targets.has(this.mode))return this.draft({verb:this.mode,target:id},ev);
+        if(targeting(v.me,this.mode)==='target')return this.draft({verb:this.mode,target:id},ev);
+        if(this.mode!=='pin'&&targeting(v.me,this.mode)==='point'){
+          const obj=this.find(id);
+          if(obj.at)return this.draft({verb:this.mode,at:obj.at,room:obj.room||v.room.id},ev);
+        }
         return this.select(id);
       case 'grid':this.world.board.setGrid(!this.world.board.grid);hud.camera(this);return;
       case 'home':return this.world.home();
@@ -346,7 +394,8 @@ class Tabletop {
       case 'shield':case 'dismiss':case 'end':case 'report':case 'wait':
         return this.draft({verb:k},ev);
     }
-    if((targets.has(k)||k==='cloud'||k==='pin')&&!id){
+    if(v.me.quickbar?.entries[k]?.words&&targeting(v.me,k)==='direct')return this.draft({verb:k},ev);
+    if(targeting(v.me,k)!=='direct'&&!id){
       d.close();editor.blur();
       this.mode=this.mode===k?'':k;
       this.selected='';
@@ -362,7 +411,7 @@ class Tabletop {
     const key=ev.key;
     if(key==='Escape'&&this.dictation?.active){ev.preventDefault();this.dictation.cancel();return;}
     if(key==='F8'&&this.v&&!this.dialog.kind){ev.preventDefault();this.dictation?.start('key');return;}
-    if(ev.target.tagName==='SELECT')return;
+    if(ev.target.tagName==='SELECT'||(ev.target.type==='checkbox'&&key===' '))return;
     if(ev.target===editor){
       if(key==='Enter'&&!ev.shiftKey){ev.preventDefault();this.send();return;}
       if(key==='Escape'){ev.preventDefault();editor.blur();return;}
@@ -381,7 +430,7 @@ class Tabletop {
     const letter=key.toLowerCase();
     if(['q','e'].includes(letter)){ev.preventDefault();this.world.turn(letter==='q'?-1:1);return;}
     if(this.dialog.kind==='detail')return;
-    const cmd={m:'map',n:'routes',p:'pin',g:'grid',h:'home',b:'bag',d:'roll',r:'rest',f:'inspect',j:'journal',f2:'switch',tab:'toggle-labels',' ':'end','/':'help','?':'help'}[letter]||this.shortcuts?.[+letter-1];
+    const cmd={x:'quick-page',m:'map',n:'routes',p:'pin',g:'grid',h:'home',b:'bag',i:'equipment',d:'roll',r:'rest',f:'inspect',j:'journal',f2:'switch',tab:'toggle-labels',' ':'end','/':'help','?':'help'}[letter]||this.shortcuts?.[Number(ev.code.match(/^Digit([1-9])$/)?.[1]||letter)-1];
     if(!cmd||cmd==='end'&&!this.v.round)return;
     ev.preventDefault();
     this.action(cmd,ev);
@@ -402,25 +451,38 @@ async function still(ui){
   }else if(o.mode==='inspect'||o.mode==='doorway'){
     await ui.dialog.detail(o.target,o.mode==='doorway');
   }else ui.dialog.show(o.mode,o.target);
+  if(o.mode==='equipment')await ui.dialog.gearReady;
   const m=ui.world.inspection||ui.world.mode;
   if(o.yaw!==undefined)m.yaw=m.aim.yaw=o.yaw*Math.PI/180;
   $('loading').remove();
+  await picturesReady();
   await document.fonts.ready;
   await Promise.all(Array.from(document.images).map(i=>i.decode()));
   ui.world.resize();
+  // Freeze the final pose. An animated room would keep redrawing behind
+  // the dialog throughout Chromium's virtual-time capture window.
+  cancelAnimationFrame(ui.world.next);
   ui.world.frame(performance.now());
+  cancelAnimationFrame(ui.world.next);
+  // The headless capture process may take a screenshot as soon as we signal it.
+  ui.world.renderer.getContext().finish();
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   await post('/painted',{},secret);
 }
 async function run(){
   try{
-    await library();
-    const app=new Tabletop();
+    const [{Journal}]=await Promise.all([import('./journal.js').catch(()=>({})),library(()=>app.world.dirty())]);
+    const app=new Tabletop(Journal);
     if(location.pathname==='/snapshot')return await still(app);
     await app.lobby.begin();
     $('loading').remove();
   }catch(error){
     console.error(error);
-    $('loading').querySelector('span').textContent=error.message.includes('WebGL')?'三维场景需要 WebGL 2。请在浏览器中启用硬件加速后重试。':error.message;
+    const loading=$('loading');
+    if(!loading)return;
+    const message=error?.message||'团桌资源下载中断，请检查网络连接。';
+    loading.querySelector('span').textContent=message.includes('WebGL')?'三维场景需要 WebGL 2。请在浏览器中启用硬件加速后重试。':message;
+    loading.classList.add('failed');
   }
 }
 run();

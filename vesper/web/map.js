@@ -28,6 +28,11 @@ export function plan(v) {
   for(const r of rooms){
     const [x,y]=xy(r.origin),[u,z]=r.size;
     parts.push(rect(x,y,step*u,step*z,r.id===v.room.id?'#203234':'#162528','#bc985e'));
+    const road=r.terrain?.land?.road;
+    if(road)parts.push(rect(x+road[0]*step,y,(road[1]-road[0])*step,step*z,'#50402e','none'));
+    if(r.terrain?.land)for(const p of r.terrain.platforms||[]){
+      parts.push(rect(x+step*p.at[0],y+step*p.at[1],step*p.size[0],step*p.size[1],'#785039','none'));
+    }
     for(let i=0;i<u;i++)for(let j=0;j<z;j++){
       const a=x+step*i,b=y+step*j;
       const blocked=r.void?.some(([p,q])=>p===i&&j===q);
@@ -57,7 +62,8 @@ export function plan(v) {
         rect(cx-a*s/2,cy-b*s/2,a*s,b*s,c,'#b7915d',2))+name(cx,cy,label,Math.min(16,step*.42),pawn?'#102125':'#f4e6cb')+'</g>');
     list+='<button data-act="select" data-id="'+esc(e.id)+'"><b>'+esc(label)+'</b><span>'+esc(e.name)+'<small>'+esc(room.name)+'</small></span><small>'+esc(e.feet)+' 尺</small></button>';
   });
-  return '<div class="split map"><section><small>北 ↑　每格 5 尺　点空格拟稿，点标记选中</small><svg viewBox="0 0 '+w+' '+h+'">'+parts.join('')+
+  const up={N:'北',W:'西',S:'南',E:'东'}[v.room.terrain?.land?.up||'N'];
+  return '<div class="split map"><section><small>'+up+' ↑　每格 5 尺　点空格拟稿，点标记选中</small><svg viewBox="0 0 '+w+' '+h+'">'+parts.join('')+
     '</svg></section><div class="place-list">'+list+'</div></div><footer>'+btn('routes','走过的路　N','teal')+'<small>已去过 '+v.places.length+' 处</small></footer>';
 }
 

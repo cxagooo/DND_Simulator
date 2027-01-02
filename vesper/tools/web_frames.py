@@ -1,4 +1,4 @@
-"""Read-only Three.js stills from all seven frame modes, on a disposable board."""
+"""Read-only Three.js stills from all frame modes, on a disposable board."""
 import argparse
 from copy import deepcopy
 from pathlib import Path
@@ -44,6 +44,9 @@ def check(out):
     still(g,"bag","bag","elder")
     g.act("p1",dict(verb="enter",target="bedroom_landing"))
     still(g,"mirror-adjacent","inspect","mirror",yaw=8)
+    g=Game(load_module(ROOT/"modules"/"black_road.json"))
+    g.add_player(role=1)
+    still(g,"equipment","equipment","p1_g5")
     assert modes==set(MODES)
 
 

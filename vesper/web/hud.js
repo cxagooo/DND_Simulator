@@ -1,5 +1,5 @@
 import {$,badge,btn,esc,face,icon,line,tool} from './icons.js';
-import {actions,visible} from './drafts.js';
+import {actions,visible,targeting} from './drafts.js';
 const interruptions={ruling:'旧宣告未处理',timeout:'Codex 超时',network:'Codex 连接中断',login:'Codex 需登录',limit:'Codex 用量受限',missing:'未找到 Codex',cli:'Codex 运行失败',format:'回复格式异常',invalid:'主持处理出错',stale:'现场已变化',manual:'等待桌主接手',legacy:'等待桌主接手',internal:'主持服务异常'};
 Object.assign(interruptions,{protocol:'请核对 Codex 版本',no_reply:'尚未提交答复'});
 const panel=(id,html='')=>{const e=$(id);e.hidden=!html;e.innerHTML=html;};
@@ -12,8 +12,10 @@ export function status(link){
   $('dictation').querySelector('[value=codex]').disabled=manual;
   const pending=v.waiting>0;
   const retry=link.online&&!manual&&!link.legacyDM&&reason.retry&&!$('message').value.trim();
-  $('agents').hidden=!link.agents;
-  const label=!link.online?'等待重连':manual?'本地主持':link.legacyDM?'旧版主持':v.handoff?'主持中断':!link.agents?'Codex 主持':'Codex';
+  $('agents').hidden=!link.agents&&!link.dm;
+  $('agents').textContent=link.dm?'主持台':'Agent';
+  $('agents').title=link.dm?'以人类 DM 身份加入 · 在新标签页打开':'推理等级与调用原文';
+  const label=!link.online?'等待重连':manual?'本地主持':link.legacyDM?'旧版主持':v.handoff?'主持中断':link.dm?'协作':!link.agents?'Codex 主持':'Codex';
   $('status').textContent=label;
   $('status').className=!link.online||link.legacyDM||v.handoff&&!manual?'interrupted':'';
   $('send').textContent=link.pending?'核对中':retry?'重试':'发送';
@@ -23,6 +25,7 @@ export function status(link){
   if(!pending&&link.activity==='designing')note='新外观制作中 · 可继续行动';
   if(pending)note=(v.handoff?'等待桌主接手':'等待 DM 回复')+' · '+v.waiting+' 条';
   if(pending&&!manual&&!v.handoff)note=({routing:'正在判断行动',roleplay:'角色正在回应',thinking:'DM 正在考虑你的行动',reading:'DM 正在查阅资料',ruling:'DM 正在裁定',designing:'引擎 Agent 正在制作效果',narrating:'DM 正在叙述结果'})[link.activity]||note;
+  if(pending&&link.activity==='review')note='等待人类 DM 确认';
   if(!manual&&v.handoff){
     note=interruptions[reason.reason]||'等待桌主接手';
     if(reason.retry)note+=(reason.narration?' · 结果已存':'')+(retry?' · 点重试继续':' · 留空可重试');
@@ -33,12 +36,13 @@ export function status(link){
   $('hint').className=link.voiceNote||pending||!link.online?'waiting':'';
   return retry;
 }
-export function journal(v,initial=false) {
+export function journal(v,initial=false,selection) {
   const dock=$('lines'),follow=initial||dock.scrollHeight-dock.clientHeight-dock.scrollTop<58;
   const last=v.dialogue.at(-1)?.n;
   if(!initial&&String(last)===dock.dataset.n)return;
   dock.dataset.n=last;
   dock.innerHTML=v.dialogue.map(line).join('');
+  selection.sync();
   if(follow)dock.scrollTop=dock.scrollHeight;
 }
 export function preview(text){
@@ -55,19 +59,19 @@ export function preview(text){
   if(body.textContent!==text)body.textContent=text;
   if(follow)dock.scrollTop=dock.scrollHeight;
 }
-function party(v) {
+function party(v,visitor) {
   return v.party.map(p=>{
     const me=p.id===v.me.id;
-    return '<button data-act="player" data-id="'+esc(p.id)+'" class="member '+(me?'self':'')+'" title="'+esc(p.role+' · '+p.location)+'">'+face(p.face)+
+    return '<button data-act="player" data-id="'+esc(p.id)+'" class="member '+(me?'self':'')+'" title="'+esc(p.role+' · '+p.location)+'">'+face(p.face,p.portrait)+
     '<span class="cardinfo"><strong>'+esc(p.name)+(me?' <small>你</small>':'')+'<em>'+(me?icon('shield',14)+v.me.ac:'')+'</em></strong>'+
     '<span class="hp"><i style="width:'+Math.min(100,Math.max(0,p.hp/Math.max(1,p.maximum)*100))+'%"></i></span><small>'+esc(p.near?p.role:p.location)+'<em>'+p.hp+' / '+p.maximum+'</em></small></span></button>';
-  }).join('')+'<button data-act="switch" class="seat-link">'+icon('party',16)+(v.party.length>1?'同伴与席位':'邀请同伴')+'</button>';
+  }).join('')+'<button data-act="switch" class="seat-link">'+icon('party',16)+(visitor?'切换角色':v.party.length>1?'同伴与席位':'邀请同伴')+'</button>';
 }
 export function header(ui) {
   const v=ui.v,r=v.room;
   panel('location','<div class="heading">'+badge()+'<div><h1>'+esc(v.title)+'</h1><div class="sub">'+esc(r.floor)+' <i>／</i> '+esc(r.name)+'</div></div></div>'+
     '<div class="time"><span>'+icon('clock',16)+esc(v.time)+'</span><small>'+icon(v.me.bright?'sun':'moon',15)+esc(v.me.obscured?'雾中':v.me.bright?'明亮':light[r.light]||'微光')+'</small></div>');
-  panel('party',party(v));
+  panel('party',party(v,ui.visitor));
   panel('order',(v.round||v.order.length)?'<div class="initiative"><strong>第 '+v.round+' 轮</strong>'+v.order.map(e=>'<button data-act="select" data-id="'+esc(e.id)+'" class="'+(e.active?'current':'')+'">'+(e.value==null?'':e.value+' ')+esc(e.name)+'</button>').join('')+'</div>':'');
   camera(ui);
 }
@@ -84,9 +88,11 @@ function resources(v){
     stat('boot',t.move==null?'速度 '+m.speed+' 尺':t.move+' 尺');
     for(const [key,label] of [['action','动作'],['bonus','附赠'],['react','反应'],['interact','交互']])if(key in t)stat('',label,t[key]?'ready':'spent');
   }else stat('boot','速度 '+m.speed+' 尺');
-  if(m.slot_max)stat('star','法术位 '+m.slots+'/'+m.slot_max,'sky');
+  if(m.slot_max)stat('star',(m.attributes?'一环 ':'法术位 ')+m.slots+'/'+m.slot_max,'sky');
+  if(m.resources?.二环法术位!=null)stat('star','二环 '+m.resources.二环法术位,'sky');
+  if(m.resources?.术法点!=null)stat('','术法点 '+m.resources.术法点,'gold');
   if(m.wrath_max)stat('bolt','风暴之怒 '+m.wrath+'/'+m.wrath_max,'gold');
-  if(m.spells.includes('shoot'))stat('shoot','箭矢 '+m.arrows,'gold');
+  if(m.spells.includes('shoot')&&m.ammo_label!=='')stat('shoot',(m.ammo_label??'箭矢')+' '+m.arrows,'gold');
   if(!v.round)stat('roll','生命骰 '+m.hd_left+'d'+m.hd);
   if(m.focus)stat('cloud',m.focus,'sky');
   stat('',v.ended?'冒险落幕':m.dead?'阵亡':m.prone?'倒地':v.round?v.active===m.id?'你的回合':'回合中':'自由探索','state');
@@ -94,23 +100,37 @@ function resources(v){
 }
 export function toolbar(ui) {
   const v=ui.v,m=v.me;
-  const skills=['attack',...m.spells.filter(k=>Object.hasOwn(actions,k))];
-  if(m.cantrips?.includes('light'))skills.push('light');
-  if(m.prone)skills.push('stand');
+  const quick=m.quickbar,entries=quick?.entries||{},page=ui.quickPage||'explore';
+  const skills=quick?[...quick[page]]:['attack',...m.spells.filter(k=>Object.hasOwn(actions,k))];
+  if(!quick&&m.cantrips?.includes('light'))skills.push('light');
+  if(!quick&&m.prone)skills.push('stand');
   skills.push('more');
   ui.shortcuts=skills;
-  const keys=[...skills,'bag','rest','roll',...(v.round?['end']:[])];
+  const keys=[...skills,'bag','equipment','rest','roll',...(v.round?['end']:[])];
   const equipped=v.bag.find(item=>item.id===m.equip);
   const hand=equipped?'<div class="held"><span>手持 · '+esc(equipped.name)+'</span>'+btn('unequip','收好','bare',m.equip)+btn('drop','放下','bare',m.equip)+'</div>':'';
   const bar=keys.map((k,i)=>{
-    const index=i<skills.length?i+1:{bag:'B',rest:'R',roll:'D',end:'空格'}[k];
+    const index=i<skills.length?i+1:{bag:'B',equipment:'I',rest:'R',roll:'D',end:'空格'}[k];
     const active=ui.mode===k||(k==='light'&&m.effects.light);
-    const label=k==='shoot'?m.abilities.shoot[0]:actions[k];
-    return '<button class="action '+(active?'active ':'')+(['end','roll'].includes(k)?'primary':'')+'" data-act="'+k+'" title="'+esc(hint(k,m))+'">'+
-      '<kbd>'+index+'</kbd>'+icon(k,25)+'<span>'+esc(label)+'</span></button>';
+    const row=entries[k];
+    const label=row?.label||(k==='shoot'?m.abilities.shoot[0]:k==='more'?'更多':actions[k]);
+    const badge=row?.badge!=null?'<em>'+esc(row.badge)+'</em>':'';
+    const title=row?row.label+' · '+row.hint:k==='more'?'全部动作、职业能力、法术和技能':hint(k,m);
+    return '<button class="action '+(active?'active ':'')+(['end','roll'].includes(k)?'primary':'')+
+      '" data-act="'+esc(k)+'" data-group="'+esc(row?.group)+'" title="'+esc(title)+'">'+
+      '<kbd>'+index+'</kbd>'+badge+icon(row?.icon||k,25)+'<span>'+esc(label)+'</span></button>';
   });
-  panel('toolbar',hand+'<div class="stats">'+resources(v)+'</div><div class="actions" style="--count:'+bar.length+'">'+bar.join('')+'</div>');
-  panel('intent',ui.mode?icon(ui.mode)+esc(actions[ui.mode])+' · '+(ui.mode==='cloud'?'选择中心，半径 20 尺':ui.mode==='pin'?'点击要标记的地面':'选择目标')+tool('exit','取消 · Esc'):'');
+  const tabs=quick?'<nav class="quick-pages" aria-label="快捷栏">'+[['explore','探索'],['combat','战斗']].map(([id,name])=>
+    '<button data-act="quick-page" data-id="'+id+'" aria-pressed="'+(page===id)+'" title="切换快捷栏 · X">'+
+    icon(id==='explore'?'eye':'sword',15)+name+'</button>').join('')+'</nav>':'';
+  $('toolbar').classList.toggle('personal',!!quick);
+  panel('toolbar',hand+'<div class="quick-top">'+tabs+'<div class="stats">'+resources(v)+'</div></div>'+
+    '<div class="actions" style="--count:'+bar.length+'">'+bar.join('')+'</div>');
+  const row=entries[ui.mode];
+  const intent=row?.label||(ui.mode==='shoot'?m.abilities.shoot[0]:actions[ui.mode]);
+  const help=ui.mode==='cloud'?'选择中心，半径 20 尺':ui.mode==='pin'?'点击要标记的地面':
+    targeting(m,ui.mode)==='point'?'选择地图位置':row?.bag?'选目标或打开行囊':'选择目标';
+  panel('intent',ui.mode?icon(row?.icon||ui.mode)+esc(intent)+' · '+help+tool('exit','取消 · Esc'):'');
 }
 export function ticket(v) {
   const t=v.ticket;

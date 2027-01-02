@@ -15,6 +15,9 @@ from .primitives import RuleError, require
 
 
 class Still(Handler):
+    # This one-shot renderer ignores POST bodies and never polls a live table.
+    protocol_version="HTTP/1.0"
+
     def do_GET(self):
         if self.path=="/snapshot":
             self.path="/"
@@ -53,7 +56,10 @@ def snapshot(view,options):
         env={k:v for k,v in os.environ.items() if not k.startswith("VESPER_")}
         env.update(XDG_DATA_HOME=td,XDG_CACHE_HOME=td,XDG_CONFIG_HOME=td)
         # A fresh, headless browser has neither existing tabs nor extensions.
-        cmd=[exe,"--headless","--disable-extensions","--no-first-run","--no-default-browser-check",
+        # Complete the software compositor pass after the last texture update
+        # before Chromium captures this one-off still.
+        cmd=[exe,"--headless","--disable-gpu-compositing","--run-all-compositor-stages-before-draw",
+             "--disable-extensions","--no-first-run","--no-default-browser-check",
              "--disable-background-networking","--disable-sync","--no-proxy-server","--mute-audio",
              "--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-dev-shm-usage",
              "--force-device-scale-factor=1","--window-size=1440,864","--virtual-time-budget=1600",

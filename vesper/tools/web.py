@@ -20,6 +20,15 @@ from server.primitives import Dice
 from tools.test_host import serve,play,fake_dictation
 
 def decide(pid,text):
+    if text=="伊莲·渡灯开启神圣感知，探查周围。":
+        return "进入测试战斗。",dict(op="track",order=["p1","p2","p3"],active="p1",round=1)
+    if text.startswith("【物品转移】"):
+        assert pid=="p1" and "米欧〔p2〕" in text and "标枪〔p1_g3〕 ×3、口粮〔p1_g6〕 ×4" in text
+        return play("sequence",steps=[dict(verb="give",target="p1_g3",to="p2",count=3),
+                                      dict(verb="give",target="p1_g6",to="p2",count=4)])
+    if text.startswith("【装备调整】"):
+        assert pid=="p1" and "主手（main） 空 → 长剑〔p1_g2〕" in text and "副手（off） 提灯圣徽盾〔p1_g1〕 → 空" in text
+        return "你把盾背好，拔出了长剑。",dict(op="loadout",id=pid,slots=dict(main="p1_g2",off=None))
     if "打开彩玻璃双开门" in text:
         return play("open",target="foyer_hall")
     if "关上通往前厅的门" in text:
@@ -55,10 +64,61 @@ def decide(pid,text):
     raise AssertionError(text)
 
 @contextmanager
-def example(path,start,draws):
+def review_desk(path):
+    from server.agent import AgentWorker
+    from server.world import blank
+    from tools.agent_live import scene
+    table=Table(path/"table.sqlite")
+    module=scene()
+    table.create(blank(module),module=module)
+    for i,name in enumerate(("夏","雪")):
+        seat=table.invite()
+        table.join(seat,name,role=i)
+        table.declare(seat,"question-"+str(i),("窗外有什么？","我听见什么？")[i])
+    table.declare(seat,"question-2","再等一会儿。")
+    third=table.state()["inbox"][-1]["id"]
+    table.declare(seat,"question-3","刚才发错了。")
+    table.declare(seat,"question-4","这条也撤回。")
+    class Offline:
+        def __init__(self,*_): pass
+        def open(self,*_): return "co-dm"
+        def turn(self,text,call,**kwargs):
+            if "让工匠提醒雪" in text:
+                result=call("vesper_reply",dict(audience="p2",text="工匠说：「小心台阶。」",
+                    ops=[dict(op="flag",key="warned",value=True)]))
+                assert result["delivered_to"]==["p2"]
+                return json.dumps(dict(text="提醒已送达。"))
+            assert [q["id"] for q in table.state()["inbox"] if q["state"]=="open"]==[third]
+            call("vesper_adjudicate",dict(ops=[dict(op="clock",seconds=5)]))
+            return json.dumps(dict(audience="self",text="五秒后，风停了。"))
+        def close(self): pass
+    with Host(table,bridge="codex") as host:
+        host.dictation.transcribe=fake_dictation
+        host.worker=worker=AgentWorker(table,co_dm=True,factory=Offline)
+        worker.start()
+        Thread(target=host.serve_forever,daemon=True).start()
+        try:
+            yield worker.review.url("http://127.0.0.1:"+str(host.server_port))
+            assert len(worker.agents.overview()["calls"])==2
+            assert table.state()["flags"]["warned"]
+            assert "小心台阶" in str(table.dialogue(seat))
+            assert "提醒已送达" not in str(table.dialogue(seat))
+            assert table.state()["clock"]==5
+            assert not worker.review.auto_approve
+            assert not any(q["state"]=="open" for q in table.state()["inbox"])
+            assert [q["state"] for q in table.state()["inbox"][-2:]]==["cancelled","cancelled"]
+            assert "我听一听。" not in str(table.dialogue(seat))
+            assert "我只是在试试。" in str(table.dialogue(seat))
+        finally:
+            worker.stop.set()
+            worker.join(5)
+            host.shutdown()
+
+@contextmanager
+def example(path,start,draws,module=DEFAULT):
     counter=iter(draws)
     table=Table(path/"table.sqlite",Dice(lambda sides:min(sides,next(counter,11))))
-    table.create(load_module(DEFAULT,start))
+    table.create(load_module(module,start))
     tokens=[table.invite() for _ in range(3)]
     table.join(tokens[0],role=0)
     table.join(tokens[1],role=1)
@@ -107,7 +167,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--out",type=Path,default=ROOT/".local"/"qa")
     parser.add_argument("--full",action="store_true",help="also render each room and all public models")
-    parser.add_argument("--only",choices=["hall","bedroom","lobby","gallery","party"])
+    parser.add_argument("--only",choices=["hall","bedroom","lobby","gallery","party","dm","equipment","transfer","shortcuts"])
     args=parser.parse_args()
     args.out.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(prefix="vesper-chrome-") as td, ExitStack() as stack:
@@ -116,6 +176,18 @@ def main():
         hall,a=stack.enter_context(example(td/"hall","foyer",[16,15]))
         bedroom,b=stack.enter_context(example(td/"bedroom","bedroom",[20,20,2,20,1,18,7,2,4]))
         spec=dict(only=args.only,foyer=a,bedroom=b,lobby=lobby,out=str(args.out.resolve()))
+        if not args.only or args.only=="shortcuts":
+            quick,urls=stack.enter_context(example(td/"shortcuts","main",[],ROOT/"modules"/"black_road.json"))
+            quick.join(urls["guest"],role=2)
+            spec["shortcuts"]=urls["authed"]+"&seat="+urls["guest"]
+        if not args.only or args.only=="transfer":
+            handoff,urls=stack.enter_context(example(td/"transfer","main",[],ROOT/"modules"/"black_road.json"))
+            spec["transfer"]=urls["authed"]
+        if not args.only or args.only=="equipment":
+            gear,urls=stack.enter_context(example(td/"equipment","main",[],ROOT/"modules"/"black_road.json"))
+            spec["equipment"]=urls["authed"]
+        if not args.only or args.only=="dm":
+            spec["dm"]=stack.enter_context(review_desk(td/"dm"))
         if args.full or args.only=="party":
             crowd,info=stack.enter_context(example(td/"party","foyer",[]))
             for i in range(2,10):
@@ -140,6 +212,20 @@ def main():
         cp=subprocess.run(["node","tools/web.cjs"],input=json.dumps(spec),text=True,cwd=ROOT,timeout=330)
         if cp.returncode:
             raise SystemExit(cp.returncode)
+        if "shortcuts" in spec:
+            state=quick.state()
+            assert len(state["inbox"])==1 and state["inbox"][0]["state"]=="answered"
+            assert state["things"]["p1"]["resources"]["神圣感知"]==4
+        if "transfer" in spec:
+            state=handoff.state()
+            assert len(state["inbox"])==1 and state["inbox"][0]["state"]=="answered"
+            assert state["things"]["p1_g3"]["count"]==2 and state["things"]["p1_g6"]["count"]==6
+            received={e["name"]:e.get("count",1) for e in state["things"].values() if e.get("owner")=="p2"}
+            assert received["标枪"]==3 and received["口粮"]==4
+        if "equipment" in spec:
+            state=gear.state()
+            assert state["things"]["p1"]["equip"]=="p1_g2" and not state["things"]["p1"]["shield"]
+            assert len(state["inbox"])==1
         if args.only:
             print("WEB TEST PASSED · "+args.only)
             return

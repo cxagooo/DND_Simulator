@@ -1,0 +1,52 @@
+#modal[data-kind=transfer]{width:920px;max-height:94dvh;border-color:#967746;background:radial-gradient(ellipse at 18% 0%,#223838,transparent 55%),#0e1b20}
+#modal[data-kind=transfer]>header{flex:none;padding:10px 0}
+#modal[data-kind=transfer] .modal-body{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:0}
+.transfer-columns{display:grid;grid-template-columns:1.48fr 1fr;height:min(55dvh,493px);min-height:0;padding:0 5px}
+.transfer-columns section{display:flex;flex-direction:column;min-width:0;min-height:0;padding:16px 17px}
+.transfer-columns section+section{border-left:1px solid #92734659}
+.transfer-columns h3{display:flex;align-items:center;justify-content:space-between;font-size:18px;color:var(--gold);letter-spacing:.06em;margin-bottom:12px}
+.transfer-columns h3 small{font:14px system-ui;color:var(--teal)}
+.transfer-list{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:5px}
+.transfer-item,[data-act=transfer-person]{display:flex;background:#16252a;border:1px solid #37484a;border-radius:6px;padding:10px 11px;gap:10px;align-items:center;margin-bottom:7px;width:100%;text-align:left;justify-content:start}
+.transfer-item.selected,[data-act=transfer-person][aria-pressed=true]{border-color:#75b9a3;background:linear-gradient(110deg,#20413b,#1a302f);box-shadow:inset 3px 0 #88c3ab}
+.transfer-item.invalid{border-color:#e49773}
+.transfer-item.invalid small{color:#ffbba1}
+.transfer-item>i,.transfer-list [data-act=transfer-person] i{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:5px;border:1px solid #816942;color:var(--gold)}
+.transfer-list [data-act=transfer-person] i{border-radius:50%;width:42px;height:42px}
+[data-act=transfer-person]::after{content:"";width:15px;height:15px;border:1px solid #78837c;border-radius:50%;margin-left:auto;flex:none}
+[data-act=transfer-person][aria-pressed=true]::after{background:var(--teal);box-shadow:inset 0 0 0 3px #16322e;border-color:var(--teal)}
+.transfer-list strong,.transfer-list small{display:block;font:500 16px system-ui;overflow-wrap:anywhere}
+.transfer-list small{color:var(--muted);font-size:13px;font-weight:400;margin-top:3px}
+.transfer-item.selected small,[data-act=transfer-person][aria-pressed=true] small{color:var(--teal)}
+.transfer-item>div:first-of-type{flex:1;min-width:0}
+.transfer-item button{padding:0;flex:none;width:36px;height:36px;font-size:19px}
+.transfer-item button:disabled,#modal[data-kind=transfer] footer button:disabled{cursor:default}
+.transfer-item [data-act=transfer-all]{font-size:14px;width:53px;color:var(--gold)}
+.transfer-step{display:flex;align-items:center;gap:3px}
+.transfer-step input{appearance:textfield;width:66px;height:36px;padding:0;border:1px solid #546161;background:#0b181b;border-radius:5px;text-align:center;font:16px system-ui;color:var(--cream)}
+.transfer-step input::-webkit-inner-spin-button,.transfer-step input::-webkit-outer-spin-button{appearance:none}
+.transfer-step input:focus{outline:1px solid var(--gold)}
+#modal[data-kind=transfer] footer{margin:0;flex-wrap:nowrap;gap:12px;background:#0a1519;border-top:1px solid #9273467a;padding:14px 22px}
+#modal[data-kind=transfer] footer div{min-width:0;flex:1}
+#modal[data-kind=transfer] footer button{flex:none;min-height:44px}
+.transfer-summary{color:var(--teal);font-size:16px;line-height:1.6;max-height:4.8em;overflow:auto;overflow-wrap:anywhere;margin-top:4px}
+@media(max-width:780px){
+ .transfer-columns{grid-template-columns:1fr;grid-template-rows:1.3fr 1fr;height:63dvh;padding:0}
+ .transfer-columns section{padding:10px 12px 6px}
+ .transfer-columns section+section{border-left:none;border-top:1px solid #92734659}
+ .transfer-columns h3{margin-bottom:7px;font-size:16px}
+ .transfer-item,[data-act=transfer-person]{padding:7px 9px;gap:7px}
+ .transfer-item>i{display:none}
+ .transfer-list strong{font-size:14px}
+ .transfer-list small{font-size:12px}
+ .transfer-list{scrollbar-gutter:auto;padding-right:0}
+ .transfer-item [data-act=transfer-all]{width:45px}
+ .transfer-step input{width:65px}
+ #modal[data-kind=transfer] footer{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;padding:10px 14px}
+ #modal[data-kind=transfer] footer div{grid-column:1/-1}
+ .transfer-summary{font-size:14px;max-height:3.2em}
+}
+@media(max-height:530px){
+ #modal[data-kind=transfer] .modal-body{overflow:auto}
+ .transfer-columns{min-height:300px}
+}

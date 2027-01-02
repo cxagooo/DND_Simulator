@@ -7,6 +7,8 @@
   <title>暮影桌 · Vesper</title>
   <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/equipment.css">
+  <link rel="stylesheet" href="/transfer.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body data-phase="boot">
@@ -31,12 +33,14 @@
     </section>
     <aside id="journal" class="panel" hidden>
       <header><h2><button id="open-book" data-act="journal" class="bare" title="完整团志" aria-label="完整团志">团志</button></h2><span id="status"></span>
+        <button id="open-notes" data-act="notebook" title="个人笔记">笔记</button>
         <button id="agents" data-act="agents" title="推理等级与调用原文" hidden>Agent</button>
         <select id="dictation" aria-label="语音输入来源" title="语音输入来源 · Whisper 在桌主机转写，Codex 将录音发给 OpenAI，桌主可查看录音和转写，停服后清除">
           <option value="whisper">Whisper</option>
           <option value="codex">Codex</option>
         </select>
       </header>
+      <nav class="journal-tools" aria-label="所选消息" hidden></nav>
       <div id="lines" role="log" aria-label="玩家与 DM 的发言"></div>
       <div id="compose">
         <textarea id="message" aria-label="宣告" autocapitalize="off" spellcheck="false" rows="3" placeholder="描述行动，或点击地图与动作拟稿…"></textarea>
@@ -47,7 +51,7 @@
   <section id="entrance" hidden></section>
   <dialog id="modal" class="panel"></dialog>
   <div id="toast" role="status" hidden></div>
-  <div id="loading"><img src="/mark.svg" alt=""><span>正在布置团桌…</span></div>
+  <div id="loading"><img src="/mark.svg" alt=""><span>正在布置团桌…</span><a href="">重新加载</a></div>
   <noscript>请启用 JavaScript 和 WebGL 2 以使用暮影桌。</noscript>
 </body>
 </html>

@@ -4,9 +4,11 @@ export const actions={
   look:'查看',open:'打开',close:'关上',enter:'通过',take:'拾取',drop:'放下',give:'交给队友',use:'使用',equip:'拿在手里',unequip:'收好',
   ignite:'点燃',douse:'泼水',attack:'近战',flame:'圣火术',bolt:'曳光弹',heal:'治愈真言',shoot:'长弓',spark:'火焰箭',missile:'魔法飞弹',
   second:'回气',stand:'起身',dash:'疾走',dodge:'闪避',disengage:'撤离',aid:'急救',end:'结束回合',light:'光亮术',
-  more:'动作',bag:'行囊',rest:'休息',roll:'投骰',detail:'近看',map:'地图',journal:'团志',doorway:'往里看',sheet:'人物卡',pin:'标记',report:'报实体骰',
+  more:'动作',bag:'行囊',equipment:'装备',rest:'休息',roll:'投骰',detail:'近看',map:'地图',journal:'团志',doorway:'往里看',sheet:'人物卡',pin:'标记',report:'报实体骰',
 };
 export const targets=new Set(['attack','flame','bolt','heal','shoot','spark','missile','aid']);
+export const targeting=(me,key)=>me.quickbar?.entries[key]?.mode||
+  (key==='cloud'||key==='pin'?'point':targets.has(key)?'target':'direct');
 export const visible=v=>[...v.here,...(v.floorplan?.others||[])];
 export const all=v=>[...visible(v),...v.bag];
 const coords=([x,z])=>'第 '+(x+1)+' 列第 '+(z+1)+' 行';
@@ -25,6 +27,12 @@ export function words(v,cmd) {
     const dest=v.floorplan?.rooms.find(r=>r.id===cmd.room);
     if(!dest)return '';
     here=dest.name+'的'+here;
+  }
+  const row=m.quickbar?.entries[k];
+  if(row?.words){
+    const value=row.mode==='point'?here:what;
+    if(row.mode!=='direct'&&!value)return '';
+    return actor+row.words.replace('{target}',()=>value);
   }
   switch(k){
     case 'attack':return actor+'用'+(m.equip?nameAt(v,m.equip):m.weapon).replace(' · 双手','')+'近战攻击'+what+'。';

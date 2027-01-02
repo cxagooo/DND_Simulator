@@ -2,18 +2,41 @@
 export class Failure extends Error{
   constructor(message,temporary=false){super(message);this.temporary=temporary;}
 }
-export async function post(path,body,token) {
+// A large board can take longer than the idle timeout on a lossy link.
+// Count time since the last bytes, including when the response is compressed.
+async function readPacket(res,progress){
+  if(!res.body?.getReader)return res.json();
+  const reader=res.body.getReader(),decoder=new TextDecoder();
+  let text='';
+  for(;;){
+    const {done,value}=await reader.read();
+    if(done)return JSON.parse(text+decoder.decode());
+    if(value.byteLength)progress();
+    text+=decoder.decode(value,{stream:true});
+  }
+}
+export async function post(path,body,token,abort=new AbortController()) {
   const audio=body instanceof ArrayBuffer;
-  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),audio?75000:9500);
+  let timer;
+  function progress(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>abort.abort(),audio?75000:9500);
+  }
+  progress();
   try{
     const res=await fetch(path,{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
       headers:{'Content-Type':audio?'application/octet-stream':'application/json','Authorization':'Bearer '+token},
       body:audio?body:JSON.stringify(body),signal:abort.signal});
-    const packet=await res.json();
+    progress();
+    const packet=await readPacket(res,progress);
     if(!res.ok||!packet.ok)throw new Failure(packet.error||'桌面暂时没有响应。',res.status>=500);
     return packet;
   }catch(error){
     if(error instanceof Failure)throw error;
+    if(abort.signal.aborted&&['/roles','/choose','/join'].includes(path)){
+      const step={'/roles':'获取角色列表','/choose':'选择角色','/join':'同步场景'}[path];
+      throw new Failure(step+'超时，请检查连接后重试。',true);
+    }
     throw new Failure('暂时无法连接团桌。',true);
   }finally{clearTimeout(timer);}
 }
@@ -25,13 +48,15 @@ export class Link {
   bridge='manual';
   legacyDM=false;
   online=false;
+  failures=0;
+  viewRequest=null;
   pending=null;
   busy=false;
   state=null;
   async join(token,role=0,name=''){
     if(this.pending||this.busy)throw new Failure('正在核对上一次提交。');
     const version=++this.version;
-    clearTimeout(this.poller);
+    this.cancelPoll();
     const old=this.token;
     this.token=token;
     this.activity="";
@@ -40,7 +65,8 @@ export class Link {
     try {
       const res=await post('/join',{name,role},token);
       if(version!==this.version)return;
-      this.updateHost(res);this.online=true;
+      if(!res.data?.me||!Number.isInteger(res.data.rev))throw new Failure('场景数据不完整，请重新选择角色。',true);
+      this.updateHost(res);this.connected();
       this.state=null;
       this.accept(res.data);
       this.schedule(420);
@@ -69,33 +95,50 @@ export class Link {
     clearTimeout(this.poller);
     this.poller=setTimeout(()=>this.poll(),delay);
   }
+  cancelPoll(){
+    clearTimeout(this.poller);
+    this.viewRequest?.abort();
+    this.viewRequest=null;
+  }
+  connected(){
+    this.failures=0;
+    this.online=true;
+  }
+  missed(){
+    if(++this.failures<2)return;
+    this.online=false;
+    this.watch='';
+    this.preview?.('');
+  }
   async poll(){
-    if(!this.token)return;
-    if(this.busy)return;
+    if(!this.token||this.busy||this.viewRequest)return;
     if(this.pending)return this.sendPending();
-    const ver=this.version;
+    const request=this.viewRequest=new AbortController();
     let watching=false;
     try{
-      const res=await post('/view',{since:this.state?.rev??-1,watch:this.watch??''},this.token);
-      if(ver!==this.version)return;
+      const res=await post('/view',{since:this.state?.rev??-1,watch:this.watch??''},this.token,request);
+      if(this.viewRequest!==request)return;
       if(res.data.rev<this.state?.rev)return;
       watching=typeof res.data.watch==='string';
       this.watch=res.data.watch||'';
       const activity=res.data.activity||(res.data.rendering?'designing':'');
       const changed=this.updateHost(res)||!this.online||this.activity!==activity;
       this.activity=activity;
-      this.online=true;
+      this.connected();
       this.accept(res.data);
       this.preview?.(res.data.stream||'');
       if(changed)this.status?.();
     }catch(error){
-      if(ver!==this.version)return;
-      this.watch='';
-      this.preview?.('');
-      if(this.online){this.online=false;this.status?.();}
-      if(!error.temporary)this.error?.(error.message);
+      if(this.viewRequest!==request)return;
+      if(error.temporary){
+        this.missed();
+        if(!this.online)this.status?.();
+      }else this.error?.(error.message);
     }finally{
-      if(ver===this.version)this.schedule(this.online?(document.hidden?2100:watching?20:425):1600);
+      if(this.viewRequest===request){
+        this.viewRequest=null;
+        this.schedule(this.online?(document.hidden?2100:watching?20:425):1600);
+      }
     }
   }
   submit(path,body,editor=null){
@@ -110,17 +153,18 @@ export class Link {
     const {path,data,editor}=this.pending;
     this.busy=true;
     this.status?.();
-    clearTimeout(this.poller);
+    this.cancelPoll();
     try {
       const res=await post(path,data,this.token);
       this.updateHost(res);
-      this.online=true;this.bridge=res.bridge;
+      this.connected();
       this.pending=null;
       this.accept(res.data.view||res.data);
       this.received?.(editor,res.data.receipt);
     }catch(error){
-      if(error.temporary){this.online=false;}
+      if(error.temporary){this.missed();}
       else{
+        if(error instanceof Failure)this.connected();
         this.pending=null;
         this.error?.(error.message);
       }

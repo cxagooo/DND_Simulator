@@ -3,6 +3,8 @@ import gzip
 import json
 import os
 from pathlib import Path
+import shutil
+import ssl
 from tempfile import TemporaryDirectory
 import threading
 import unittest
@@ -84,6 +86,25 @@ class WebHost(unittest.TestCase):
         self.assertEqual(h["Content-Encoding"],"gzip")
         self.assertEqual(raw,gzip.decompress(zipped))
 
+    def test_small_browser_art_and_compressed_join(self):
+        # Same URL works for older clients. Browsers can negotiate the compact asset.
+        for name in ("elaine","meo","giff","rug","family","ancestor","faces"):
+            path=f"/art/{name}.png"
+            original,_=self.fetch(path,method="HEAD")
+            self.assertEqual(original["Content-Type"],"image/png")
+            h,raw=self.fetch(path,headers={"Accept":"image/webp,image/png","If-None-Match":original["ETag"]})
+            self.assertIn("Accept",h["Vary"].split(", "))
+            self.assertEqual(h["Content-Type"],"image/webp")
+            self.assertEqual(raw[8:12],b"WEBP")
+            self.assertLess(len(raw),int(original["Content-Length"])//2)
+        headers={"Content-Type":"application/json","Authorization":"Bearer "+self.seat}
+        h,raw=self.fetch("/join",data=b"{}",headers=headers)
+        self.assertNotIn("Content-Encoding",h)
+        h,compressed=self.fetch("/join",data=b"{}",headers={**headers,"Accept-Encoding":"gzip"})
+        self.assertEqual(h["Content-Encoding"],"gzip")
+        self.assertEqual(json.loads(raw),json.loads(gzip.decompress(compressed)))
+        self.assertLess(len(compressed),len(raw))
+
     def test_dictation_is_seat_scoped_and_never_declares(self):
         from unittest.mock import patch
         pcm=b"\x00\x06"*8000
@@ -103,6 +124,47 @@ class WebHost(unittest.TestCase):
             for name,fn in [("whisper",whisper),("codex",codex)]:
                 self.assertEqual(post(name,200)["data"],{"text":"你好。"})
                 fn.assert_called_once_with(pcm)
+        self.assertEqual(self.table.state(),before)
+
+    @unittest.skipUnless(shutil.which("openssl"),"requires OpenSSL")
+    def test_private_https_shares_seats_and_transcriber_without_serving_keys(self):
+        from unittest.mock import patch
+        from server.https import provision,start_listener
+        folder=self.table.path.parent/"https"
+        ca=provision("127.0.0.1",http_port=self.host.server_port,directory=folder)
+        trusted=ssl.create_default_context(cafile=str(ca))
+        # Reissue the server certificate without having to trust a new root.
+        provision("127.0.0.1",http_port=self.host.server_port,directory=folder)
+        config=folder/"listener.json"
+        data=json.loads(config.read_text())
+        data.update(port=0,http_port=0)
+        config.write_text(json.dumps(data))
+        self.assertIsNone(start_listener(self.host,folder))
+        data["http_port"]=self.host.server_port
+        config.write_text(json.dumps(data))
+        self.host.https=listener=start_listener(self.host,folder)
+        url="https://127.0.0.1:"+str(listener.server_port)
+        with urlopen(url,context=trusted,timeout=3) as response:
+            self.assertIn(b"app.js",response.read())
+        for path in ("/.tools/https/ca.key","/server.key"):
+            with self.assertRaises(HTTPError) as fail:
+                urlopen(url+path,context=trusted,timeout=3)
+            fail.exception.close()
+            self.assertEqual(fail.exception.code,404)
+        before=self.table.state()
+        pcm=b"\x01\x02"*8000
+        def send(token):
+            req=Request(url+"/transcribe/whisper",data=pcm,headers={
+                        "Authorization":"Bearer "+token,"Content-Type":"application/octet-stream"})
+            with urlopen(req,context=trusted,timeout=3) as r:
+                return json.load(r)["data"]
+        with patch.object(self.host.dictation,"whisper",return_value="我推开门。") as whisper:
+            with self.assertRaises(HTTPError) as fail:
+                send("invalid")
+            fail.exception.close()
+            self.assertEqual(fail.exception.code,409)
+            self.assertEqual(send(self.seat),{"text":"我推开门。"})
+            whisper.assert_called_once_with(pcm)
         self.assertEqual(self.table.state(),before)
 
     def test_effort_is_host_only_and_does_not_change_game_state(self):
@@ -138,10 +200,27 @@ class WebHost(unittest.TestCase):
         self.assertEqual(post(self.seat,"/view",since=before["rev"])["effort"],"medium")
         self.assertEqual(self.table.state(),before)
 
+    def test_serve_proxy_is_a_remote_client_even_on_loopback(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        self.host.desk=desk=Desk(None,self.host,self.url)
+        self.host.local_seats=[self.seat]
+        self.host.worker=SimpleNamespace(agents=None)
+        def post(path,token,status=200):
+            headers={"Authorization":"Bearer "+token,"Content-Type":"application/json",
+                     "X-Forwarded-Proto":"https","X-Forwarded-For":"127.0.0.1"}
+            return json.loads(self.fetch(path,status,data=b"{}",headers=headers)[1])
+        self.fetch("/",403,headers={"X-Forwarded-Proto":"https"})
+        with patch.object(self.host,"server_address",("0.0.0.0",self.host.server_port)):
+            self.assertEqual(post("/view",self.seat)["data"]["me"]["id"],"p1")
+            post("/desk",desk.key,409)
+            post("/agents",self.seat,409)
+            post("/effort",self.seat,409)
+
     def test_local_launcher_is_separate_from_guest_seats(self):
-        def post(token,path,status):
+        def post(token,path,status,**data):
             headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
-            response,body=self.fetch(path,status,data=b"{}",headers=headers)
+            response,body=self.fetch(path,status,data=json.dumps(data).encode(),headers=headers)
             self.assertEqual(response["Cache-Control"],"no-store")
             return json.loads(body)
         post(self.seat,"/desk",409)
@@ -151,8 +230,141 @@ class WebHost(unittest.TestCase):
             post(self.seat,path,409)
             self.assertRaises(RuleError,desk.request,"192.168.1.77",desk.key,path,{})
         self.assertEqual(post(desk.key,"/desk",200)["data"]["seats"],[self.seat])
-        other=post(desk.key,"/desk/invite",200)["data"]["seat"]
+        post(desk.key,"/desk/invite",409)
+        options=post("","/roles",200)["data"]
+        self.assertEqual(options["roles"][0]["player"],"p1")
+        self.assertNotIn("hp",options["roles"][0])
+        self.assertNotIn(self.seat,str(options))
+        self.assertNotIn(desk.key,str(options))
+        post("","/choose",409,role=0,player="gm")
+        post("","/choose",409,role=1,player="p1")
+        before=self.table.state()
+        visitor=post("","/choose",200,role=0,player="p1")["data"]["session"]
+        self.assertNotEqual(visitor,self.seat)
+        self.assertEqual(post(visitor,"/join",200)["data"]["me"]["id"],"p1")
+        self.assertEqual(before,self.table.state())
+        for path in ("/desk","/dm/state","/agents","/effort"):
+            post(visitor,path,409)
+        other=post("","/choose",200,role=1)["data"]["session"]
         self.assertEqual(post(other,"/join",200)["data"]["me"]["id"],"p2")
         post(desk.key,"/view",409)
         post(other,"/relief",400)
         post(other,"/act",409)
+
+    def test_concurrent_choices_reuse_one_character_and_preserve_copies(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(6) as pool:
+            sessions=list(pool.map(self.table.choose,[2]*6))
+        self.assertEqual({self.table.view(s)["me"]["id"] for s in sessions},{"p2"})
+        self.assertEqual(self.table.state()["players"],["p1","p2"])
+        self.table.join(self.table.invite(),role=2)
+        self.assertEqual([c["player"] for c in self.table.characters()["roles"] if c["index"]==2],["p2","p3"])
+        self.assertEqual(self.table.view(self.table.choose(2,"p3"))["me"]["id"],"p3")
+
+    def test_human_dm_is_separate_from_all_player_tokens(self):
+        from server.agent import AgentWorker
+        def post(token,path,code=200,**data):
+            headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
+            return json.loads(self.fetch(path,code,data=json.dumps(data).encode(),headers=headers)[1])
+        self.host.worker=worker=AgentWorker(self.table,co_dm=True)
+        self.host.local_seats=[self.seat]
+        key=worker.review.key
+        guest=self.table.invite()
+        self.table.join(guest,role=1)
+        self.table.declare(self.seat,"review00","只问主持人")
+        self.assertNotIn(key.encode(),self.fetch("/dm.html")[1])
+        for token in (self.seat,guest):
+            post(token,"/dm/state",409)
+            post(token,"/dm/message",409,uid="private1",text="冒充主持")
+            post(token,"/dm/decide",409,ticket="test",note="")
+            post(token,"/dm/select",409,ticket="",qid=self.table.state()["inbox"][0]["id"])
+            post(token,"/dm/cancel",409,ticket="",qid=self.table.state()["inbox"][0]["id"])
+            post(token,"/dm/approval",409,auto_approve=True)
+            post(token,"/dm/reply",409,uid="reply-test",ticket="",qid="",text="冒充主持",to="team",rev=0)
+            post(token,"/agents",409)
+            self.assertNotIn(key,str(post(token,"/view")))
+        self.assertNotIn("只问主持人",str(post(guest,"/journal")))
+        post(key,"/view",409)
+        post(key,"/dm/decide",409,ticket="test",note="")
+        post(key,"/agents")
+        post(key,"/dm/message",409,uid="private1",text=" ",ops=[])
+        post(key,"/dm/message",uid="private1",text="幕后讨论")
+        self.assertNotIn("幕后讨论",str(post(self.seat,"/view")))
+        state=post(key,"/dm/state")["data"]
+        self.assertEqual(state["messages"][0]["text"],"幕后讨论")
+        self.assertEqual(state["queue"][0]["text"],"只问主持人")
+        self.assertEqual(post(key,"/dm/state",rev=state["rev"],serial=state["serial"])["data"],{})
+        self.assertFalse(state["auto_approve"])
+        post(key,"/dm/approval",409,auto_approve="false")
+        post(key,"/dm/approval",409,auto_approve=True,ops=[])
+        post(key,"/dm/approval",auto_approve=True)
+        post(key,"/dm/select",409,ticket="",qid=state["queue"][0]["id"])
+        post(key,"/dm/cancel",409,ticket="",qid=state["queue"][0]["id"])
+        update=post(key,"/dm/state",rev=state["rev"],serial=state["serial"])["data"]
+        self.assertTrue(update["auto_approve"])
+        self.assertNotIn("auto_approve",post(self.seat,"/view")["data"])
+        post(key,"/dm/approval",auto_approve=False)
+        self.assertFalse(post(key,"/dm/state")["data"]["auto_approve"])
+        self.assertEqual(self.table.state()["players"],["p1","p2"])
+
+    def test_dm_dictation_and_manual_desk_without_agent(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from server.agent import AgentWorker
+        def post(path,code=200,**data):
+            headers={"Authorization":"Bearer "+self.host.review.key,"Content-Type":"application/json"}
+            return json.loads(self.fetch(path,code,data=json.dumps(data).encode(),headers=headers)[1]).get("data")
+        def speak(source,code=200):
+            headers={"Authorization":"Bearer "+self.host.review.key,"Content-Type":"application/octet-stream"}
+            return json.loads(self.fetch("/transcribe/"+source,code,data=b"\x01\x09"*8000,headers=headers)[1]).get("data")
+        self.host.worker=AgentWorker(self.table,co_dm=True)
+        self.host.bridge="codex"
+        before=self.table.state()
+        with patch("server.dictation.codex_text",return_value="试音。"), \
+                patch.object(self.host.dictation,"whisper",return_value="人声。"):
+            self.assertEqual(speak("codex"),{"text":"试音。"})
+            self.assertEqual(speak("whisper"),{"text":"人声。"})
+            with redirect_stdout(StringIO()):
+                self.host.attach(self.table,[self.seat],None,self.url)
+            self.assertIsNone(self.host.worker)
+            self.assertEqual(speak("whisper"),{"text":"人声。"})
+            speak("codex",409)
+        self.assertEqual(self.table.state(),before)
+        post("/dm/message",409,uid="test-dm1",text="请拟稿")
+        post("/dm/decide",409,ticket="no",note="")
+        post("/dm/approval",409,auto_approve=True)
+        state=post("/dm/state")
+        self.assertTrue(state["manual"])
+        line=dict(uid="ambient1",qid="",ticket="",rev=state["rev"],to="team",text="雨停了。")
+        post("/dm/reply",409,**line,ops=[dict(op="clock",seconds=1)])
+        post("/dm/reply",**line)
+        post("/dm/reply",**line)
+        self.assertEqual(sum(e["text"]=="雨停了。" for e in self.table.dialogue(self.seat)),1)
+        self.table.declare(self.seat,"ask-test","我看到了什么？")
+        state=post("/dm/state")
+        line.update(uid="human-reply",text="一只猫。",rev=state["rev"],to="p1")
+        post("/dm/reply",409,**line)
+        line["qid"]=state["active"]
+        post("/dm/reply",**line)
+        self.assertFalse(self.table.view(self.seat)["waiting"])
+        self.assertEqual(self.table.dialogue(self.seat)[-1]["text"],"一只猫。")
+        self.assertFalse(post("/dm/state")["queue"])
+        self.table.declare(self.seat,"ask-early","走进去。")
+        self.table.declare(self.seat,"ask-later","能先看看吗？")
+        state=post("/dm/state")
+        first,last=[q["id"] for q in state["queue"]]
+        post("/dm/select",qid=last,ticket="")
+        update=post("/dm/state",rev=state["rev"],serial=state["serial"])
+        self.assertEqual(update["active"],last)
+        line.update(uid="selected-reply",qid=first,rev=state["rev"],text="可以。")
+        post("/dm/reply",409,**line)
+        line["qid"]=last
+        post("/dm/reply",**line)
+        self.assertEqual(post("/dm/state")["active"],first)
+        before=self.table.dialogue(self.seat)
+        post("/dm/cancel",409,qid=first,ticket="",text="拒绝")
+        post("/dm/cancel",qid=first,ticket="")
+        self.assertEqual(before,self.table.dialogue(self.seat))
+        self.assertFalse(post("/dm/state")["queue"])
+        self.assertFalse(self.table.view(self.seat)["waiting"])
