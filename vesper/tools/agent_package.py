@@ -89,7 +89,11 @@ def exercise(folder,env,table,index):
 def main(archive=None):
     with TemporaryDirectory() as td,ThreadingHTTPServer(("127.0.0.1",0),Responses) as server:
         root=Path(td)
-        env=home(root,server)|dict(PYTHONDONTWRITEBYTECODE="1",PYTHONUNBUFFERED="1")
+        isolated=root/"game-home"
+        isolated.mkdir(mode=0o700)
+        env=home(isolated,server)|dict(PYTHONDONTWRITEBYTECODE="1",PYTHONUNBUFFERED="1")
+        env["VESPER_CODEX_HOME"]=env.pop("CODEX_HOME")
+        env["HOME"]=str(root)
         server.posts=[]
         server.answer=respond
         Thread(target=server.serve_forever,daemon=True).start()
@@ -102,6 +106,8 @@ def main(archive=None):
         b=exercise(folder,env,table,1)
         server.shutdown()
         assert a==b and len(server.posts)==5
+        assert list((isolated/"sessions").rglob("*.jsonl"))
+        assert not (root/".codex"/"sessions").exists()
         assert "试演第一轮-0601" in str(server.posts[2]["input"])
         assert "第三声钟响前" in str(server.posts[3]["input"])
         assert "## module ·" in str(server.posts[0]["input"])

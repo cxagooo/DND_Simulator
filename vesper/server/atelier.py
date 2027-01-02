@@ -9,6 +9,7 @@ from .appearance import validate_tracks
 from .catalog import MODELS
 from .game import Game
 from .primitives import require,ident,string
+from .review import declined
 from .scenery import PARTS
 from .store import DEFAULT,ROOT,dumps
 from .tools import S,I,A
@@ -140,14 +141,25 @@ class Workshop(threading.Thread):
             if draft.g.things[job["target"]].get("removed"):
                 draft.target=job["model"]
             with self.worker.agents.call(assistant,"engine",job.get("request",key)):
-                assistant.open(read_text(BASE/"vesper-engine"/"SKILL.md"),TOOLS,temporary=True)
+                instructions=read_text(BASE/"vesper-engine"/"SKILL.md")
+                review=self.worker.review
+                def submit(name,args):
+                    if review:
+                        note=review.wait(job.get("request",key),"engine",tool=name,args=args,
+                                         key=key,brief=job["brief"],tracks=draft.latest if name=="engine_deliver" and "tracks" not in args else None)
+                        if note:
+                            return declined(note)
+                    return draft(name,args)
+                if review:
+                    instructions+="\n每项工具由主持台按当前模式审批，approved=false 表示未执行。请按 human_dm 的指示修改后再提出。"
+                assistant.open(instructions,TOOLS,temporary=True)
                 try:
-                    assistant.turn(dumps(dict(brief=job["brief"],model=draft.target)),draft,timeout=480)
+                    assistant.turn(dumps(dict(brief=job["brief"],model=draft.target)),submit,timeout=480)
                 except AgentError:
                     if draft.delivery is None:
                         raise
                 if draft.delivery is None and draft.latest and not self.worker.stop.is_set():
-                    assistant.turn("需要使用 engine_deliver 提交已校验的版本。可以省略 tracks。",draft,timeout=90)
+                    assistant.turn("需要使用 engine_deliver 提交已校验的版本。可以省略 tracks。",submit,timeout=90)
                 require(draft.delivery,"没有收到造型")
                 self.table.deliver(key,dict(draft.delivery,calls=draft.calls,previews=draft.previewed))
         except Exception as exc:

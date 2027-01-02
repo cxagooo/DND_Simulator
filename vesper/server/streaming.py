@@ -12,10 +12,11 @@ ANSWER=dict(type="object",properties=dict(audience=dict(type="string",pattern="^
 # Only a known, ordered envelope qualifies. Never search arbitrary JSON for a text field.
 DM=re.compile(r'^\s*\{\s*"audience"\s*:\s*"('+SCOPE+r')"\s*,\s*"text"\s*:\s*"')
 NPC=re.compile(r'^\s*\{\s*"route"\s*:\s*"(reply)"\s*,\s*"text"\s*:\s*"')
+PRIVATE=re.compile(r'^\s*\{\s*"(text)"\s*:\s*"')
 BODY=re.compile(r'(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*')
 
 def prefix(raw,role):
-    header=(NPC if role=="roleplay" else DM).match(raw)
+    header={"roleplay":NPC,"private":PRIVATE}.get(role,DM).match(raw)
     if not header or len(raw)>48000:
         return None
     body=BODY.match(raw,header.end()).group()
@@ -61,7 +62,7 @@ class Speech:
         previous=""
         def receive(raw):
             nonlocal audience,reach,previous
-            if turn.done or turn.worker.stop.is_set():
+            if turn.done or turn.worker.stop.is_set() or turn.parallel:
                 return
             parsed=prefix(raw,role)
             if not parsed:
@@ -78,6 +79,10 @@ class Speech:
                 if role=="dm":
                     turn.table.activity=(turn.actor,"narrating")
             if previous!=text:
-                self.show(turn.qid,turn.rev,audience,text)
+                # Admission may have withdrawn this draft during read_current.
+                with self.condition:
+                    if turn.parallel:
+                        return
+                    self.show(turn.qid,turn.rev,audience,text)
                 previous=text
         return receive

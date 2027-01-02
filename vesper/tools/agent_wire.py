@@ -5,9 +5,10 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import sys
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event,Thread
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from server.agent_rpc import Codex,MissingThread,spec
+from server.codex_home import import_thread
 from server.agent import AgentWorker
 from server.store import Table,ROOT,DEFAULT
 from server.world import load_module
@@ -30,7 +31,10 @@ class Responses(BaseHTTPRequestHandler):
             self.server.routes=getattr(self.server,"routes",[])+[data]
             count=1000+len(self.server.routes)
             item=done(count)
-            item["content"][0]["text"]=json.dumps(dict(route="dm",at=[],target="",reason="主持处理"))
+            decision=dict(route="dm",at=[],target="",audience="self",reason="主持处理")
+            if "wait_for" in str(data.get("text",{})):
+                decision.update(wait_for=[],subjects=[])
+            item["content"][0]["text"]=json.dumps(decision)
         else:
             self.server.posts.append(data)
             count=len(self.server.posts)
@@ -106,8 +110,22 @@ args = [{json.dumps(str(Path(__file__).resolve()))}, "--unused-fixture", {json.d
                 pass
             finally:
                 client.close()
+            original=next((Path(td)/"sessions").rglob(f"*-{tid}.jsonl"))
+            before=original.read_bytes()
+            import_thread(Path(td).resolve(),Path(fresh).resolve(),tid)
+            migrated=Codex(env=home(Path(fresh),server))
+            try:
+                assert migrated.open("private-instructions",tools,tid)==tid
+                migrated.turn("after move",check,timeout=30)
+            finally:
+                migrated.close()
+            assert original.read_bytes()==before
+            assert "hearth-147" in str(server.posts[-1]["input"])
+            assert "receipt-kept" in str(server.posts[-1]["input"])
+            assert "vesper_test" in str(server.posts[-1]["tools"])
+            print("MIGRATION PASS · same thread · restored prompts and tool receipts · original unchanged")
         server.shutdown()
-        assert len(server.posts)==4 and [k for k,_ in calls]==["vesper_test"]*2,(len(server.posts),calls)
+        assert len(server.posts)==5 and [k for k,_ in calls]==["vesper_test"]*2,(len(server.posts),calls)
         for post in (server.posts[0],server.posts[2]):
             assert "vesper_test" in str(post["tools"]),str(post["tools"])[:180]
             assert "hearth-147" in str(post["input"])
@@ -188,9 +206,57 @@ def campaign():
         assert t.state()["things"]["suit0"]["owner"]=="p1"
         print("CAMPAIGN PASS · full opening packet · separate engine thread · wearable result · resume + notes")
 
+def parallel():
+    """Both real app-server calls must reach the local provider before either can reply."""
+    from tools.agent_live import scene
+    from server.world import blank
+    import time
+    with TemporaryDirectory() as td,ThreadingHTTPServer(("127.0.0.1",0),Responses) as server:
+        env=home(Path(td),server)
+        table=Table(Path(td)/"parallel"/"table.sqlite")
+        mod=scene()
+        table.create(blank(mod),module=mod)
+        seats=[table.invite() for _ in range(2)]
+        for i,seat in enumerate(seats):
+            table.join(seat,role=i)
+            table.declare(seat,"declaration"+str(i),["我看窗外。","我整理行囊。"][i])
+        before=[table.dialogue(seat) for seat in seats]
+        server.posts=[]
+        both,timeout=Event(),Event()
+        def answer(n,data):
+            if n==2:
+                both.set()
+            if not both.wait(15):
+                timeout.set()
+            item=done(n)
+            item["content"][0]["text"]=json.dumps(dict(audience="self",text="本席回执"+str(n)))
+            return item
+        server.answer=answer
+        Thread(target=server.serve_forever,daemon=True).start()
+        worker=AgentWorker(table,factory=lambda *a:Codex(*a,env=env))
+        worker.start()
+        try:
+            end=time.monotonic()+24
+            while time.monotonic()<end and any(q["state"]=="open" for q in table.state()["inbox"]):
+                time.sleep(.05)
+            assert both.is_set() and not timeout.is_set(),worker.agents.pool
+            assert len(server.posts)==2 and len(server.routes)==2
+            assert all(p["reasoning"]["effort"]=="low" for p in server.routes)
+            assert all("vesper_reply" in str(p["tools"]) for p in server.posts)
+            assert len({q.get("reply") for q in table.state()["inbox"] if q["state"]=="answered"})==2
+            for seat,history,q in zip(seats,before,table.state()["inbox"]):
+                lines=table.dialogue(seat)
+                assert lines[:-1]==history and lines[-1]["text"]==q["reply"]
+        finally:
+            worker.stop.set()
+            worker.join(8)
+            server.shutdown()
+        print("POOL PASS · two simultaneous DM calls · isolated sessions · private replies")
+
 if __name__=="__main__":
     if "--unused-fixture" in sys.argv:
         Path(sys.argv[-1]).touch()
         raise SystemExit
     main()
     campaign()
+    parallel()

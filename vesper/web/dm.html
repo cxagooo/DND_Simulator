@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0c161b">
+  <title>人类 DM 主持台 · 暮影桌</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/dm.css">
+  <script type="module" src="/dm.js"></script>
+</head>
+<body class="dm">
+  <header class="mast">
+    <img src="/mark.svg" alt="" class="crest">
+    <h1>人类 DM 主持台</h1><span id="title"></span>
+    <span id="connection" role="status">连接中</span>
+    <select id="approval" aria-label="审批模式" title="开启自动批准会立即放行当前待批项，后续自动生成、执行工具并发送回复" hidden>
+      <option value="manual">手动审批</option>
+      <option value="auto">自动批准</option>
+    </select>
+    <button id="calls" hidden>Agent</button>
+    <select id="dictation" aria-label="语音输入来源" title="Whisper 在桌主机听写，Codex 会将录音发送给 OpenAI">
+      <option value="whisper">Whisper</option>
+      <option value="codex">Codex</option>
+    </select>
+  </header>
+  <main id="workspace">
+    <aside class="panel history">
+      <header><h2>团志</h2><small>所有席位 · 含私聊</small></header>
+      <section id="history"></section>
+      <details id="upcoming"><summary></summary><div></div></details>
+    </aside>
+    <section class="panel workspace">
+      <header><h2 id="stage-title">协作主持</h2><span id="step"></span><button id="mode" hidden>私聊 Agent</button></header>
+      <article id="work"></article>
+      <footer>
+        <div id="notice" role="alert" hidden></div>
+        <div class="destination">
+          <label for="instruction" id="purpose">给 Agent 的私下指示</label>
+          <select id="audience" aria-label="收信人" hidden></select>
+          <button id="direct" class="teal" hidden>亲自回复</button>
+        </div>
+        <textarea id="instruction" rows="2" maxlength="2000" autocomplete="off" autofocus></textarea>
+        <div class="confirm">
+          <small id="hint" role="status"></small>
+          <button id="mic" class="tool" aria-label="按住说话" title="按住 F8 或麦克风说话 · 松开转写 · Ctrl 直发 · Esc 取消"></button>
+          <button id="confirm" class="primary" disabled>等待宣告</button>
+        </div>
+      </footer>
+    </section>
+  </main>
+  <dialog id="modal" data-kind="agents" class="panel">
+    <header><h2>Agent · 推理与调用</h2><button id="close">关闭</button></header>
+    <div id="inspection"></div>
+  </dialog>
+</body>
+</html>

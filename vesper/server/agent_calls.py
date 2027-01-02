@@ -18,6 +18,7 @@ class AgentDesk:
         self.lock=threading.RLock()
         self.audio={}  # Audio and unsent transcripts must never hit disk.
         self.live={}
+        self.pool=dict(running=[],checking=[],waiting={})
         self.levels=dict(DEFAULTS)
         self.last_run=0
         if self.path.exists():
@@ -64,7 +65,7 @@ class AgentDesk:
             rows=db.execute("SELECT calls.*,label FROM calls LEFT JOIN declarations USING(request) "
                             "WHERE id<? AND (role!='dictation' OR id>?) ORDER BY id DESC LIMIT 21",
                             (integer(before,1,2**53) if before is not None else 2**60,self.last_run)).fetchall()
-            return dict(levels=self.levels.copy(),calls=[self.summary(r) for r in rows[:20]],more=len(rows)>20,
+            return dict(levels=self.levels.copy(),pool=self.pool,calls=[self.summary(r) for r in rows[:20]],more=len(rows)>20,
                         live={str(k):v.copy() for k,v in self.live.items()})
 
     def detail(self,key):

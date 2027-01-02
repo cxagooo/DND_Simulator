@@ -65,6 +65,11 @@ def context(g,q):
     p["room"].pop("map_level",None)
     p["me"].pop("map_level",None)
     p["me"].pop("map_at",None)
+    for field in ("loadout","gear_pending","gear_options","slot_names","bonuses","transfer_pending","quickbar"):
+        p["me"].pop(field,None)
+    for item in p["bag"]:
+        item.pop("gear_slot",None)
+        item.pop("equipped_slot",None)
     for obj in p["here"]:
         obj.pop("map_at",None)
     plan=p.pop("floorplan",{})

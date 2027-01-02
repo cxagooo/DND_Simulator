@@ -15,6 +15,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.replay.bridge import INSTRUCTIONS, SCHEMA
+from server.codex_home import environment
 from server.store import dumps
 
 LAB = ROOT/"experiments"/"voice"
@@ -82,7 +83,8 @@ def call(path,prompt,schema,live):
              "--disable","apps","--disable","shell_tool","--disable","unified_exec",
              "--output-schema",str(spec),"--output-last-message",str(out),"--color","never",
              "--model",MODEL,"--effort",EFFORT,"-"]
-        cp=subprocess.run(cmd,cwd=td,input=prompt,text=True,capture_output=True,timeout=300)
+        env,_=environment()
+        cp=subprocess.run(cmd,cwd=td,env=env,input=prompt,text=True,capture_output=True,timeout=300)
         if cp.returncode or not out.exists():
             raise RuntimeError(f"{path.name} failed: {cp.stderr[-500:]}")
         def header(label):

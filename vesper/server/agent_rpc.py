@@ -5,13 +5,13 @@ host, never a path or process specified by a player. No JSON-RPC on the LAN.
 """
 from contextlib import suppress
 import json
-import os
 import queue
 import subprocess
 import tempfile
 import threading
 import time
 
+from . import codex_home
 from .primitives import RuleError
 from .store import dumps
 
@@ -72,14 +72,31 @@ class Codex:
         self.counter=0
         self.tmp=None
         self.audit=None
+        self.on_compaction=None
+
+    def observe_context(self,msg):
+        # App-server may compact before the turn/start response or between tools.
+        args=msg.get("params") or {}
+        if not self.on_compaction or not self.thread_id or args.get("threadId")!=self.thread_id:
+            return
+        method=msg.get("method")
+        if method=="thread/compacted" or (method=="item/completed" and
+                                         (args.get("item") or {}).get("type")=="contextCompaction"):
+            self.on_compaction()
+            self.record("context/reset",dict(reason="compaction"))
 
     def record(self,kind,data):
         if self.audit:
             self.audit(kind,data)
 
-    def start(self):
+    def start(self,thread_id=None):
+        # Only integration tests inject a complete, disposable CLI environment.
+        if self.env is None:
+            env,settings=codex_home.environment(thread_id)
+        else:
+            env,settings=self.env,[]
         self.tmp=tempfile.TemporaryDirectory(prefix="vesper-agent-")
-        argv=[self.executable,"app-server","--stdio","-c",'web_search="disabled"',
+        argv=[self.executable,"app-server","--stdio",*settings,"-c",'web_search="disabled"',
               "-c","mcp_servers={}","-c","project_doc_max_bytes=0"]
         # The DM's writable workspace is the table API. A browser declaration
         # must not authorize shell access, arbitrary MCP servers or desktop apps.
@@ -87,8 +104,6 @@ class Codex:
                         "memories","external_agent_memory_import",
                         "shell_tool","unified_exec","shell_snapshot","multi_agent","multi_agent_v2","js_repl"):
             argv+=["--disable",feature]
-        env=self.env if self.env is not None else {k:v for k,v in os.environ.items()
-                                                  if not k.startswith(("VESPER_","GODOT_"))}
         try:
             self.process=subprocess.Popen(argv,cwd=self.tmp.name,env=env,stdin=subprocess.PIPE,
                                           stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=-1)
@@ -169,6 +184,7 @@ class Codex:
         while True:
             msg=self.receive(end,method)
             if "method" in msg:
+                self.observe_context(msg)
                 if "id" in msg:
                     self.deny(msg)
                 continue
@@ -180,7 +196,7 @@ class Codex:
 
     def open(self,instructions,tools,thread_id=None,*,temporary=False,base_instructions=None):
         if not self.process:
-            self.start()
+            self.start(thread_id)
         opts=dict(cwd=self.tmp.name,approvalPolicy="never",sandbox="read-only",
                   developerInstructions=instructions,useSearchMcp=False)
         if not temporary:
@@ -225,6 +241,7 @@ class Codex:
         partial=""
         while True:
             msg=self.receive(end,"turn")
+            self.observe_context(msg)
             method=msg.get("method")
             args=msg.get("params",{})
             if args.get("threadId")==self.thread_id and args.get("turnId")==turn:
