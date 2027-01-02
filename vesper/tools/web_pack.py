@@ -25,22 +25,25 @@ GUIDE="""暮影桌 · 浏览器桌主包
 
     python3 run --web
 
+《黑路》请执行 python3 black-road，选「启程 · 维尔希尔绿洲」。详见 docs/black-road.md。
+人类 DM 协作可在大厅选「人类 DM + Codex」，入桌后点「主持台」。终端的 DM 专用链接勿转发给玩家。
 保持终端运行。请用支持 WebGL 2 的浏览器打开终端打印的本机地址。
 自动主持需要已登录的 Codex CLI。选择本地主持后，可用 python3 dm -t 桌名 inbox 查看宣告。
-本包包含 DM 底稿。仅供桌主保存。其他玩家使用桌主提供的团桌地址和独立席位码入桌。
+本包包含 DM 底稿。仅供桌主保存。其他玩家打开团桌地址，点击角色即可入桌。
 开团见 docs/browser.md。长会话、资料加载、模型额度和引擎制作见 docs/agent.md。
 """
 
 
 def web_files():
-    for key in ("run","dm","AGENTS.md","modules/death_house.json","modules/layouts/death_house.json",
+    for key in ("run","dm","black-road","AGENTS.md","modules/death_house.json","modules/layouts/death_house.json",
+                "modules/black_road.json","modules/voices/black_road.json","docs/black-road.md",
                 "modules/voices/death_house.json","web/assets/detail.json.gz","examples/clock.json","examples/wolf.json","examples/raven.json","examples/moths.json",
                 "docs/browser.md","docs/agent.md","docs/protocol.md","docs/design-log.md","docs/choices.md","docs/player.md","docs/voice.md",
-                "docs/voice-comparison.html"):
+                "docs/voice-comparison.html","preview/shortcuts.png","preview/shortcuts-mobile.png"):
         yield ROOT/key
     # The live server has no dependency on the offline tools/replay package.
     yield from sorted((ROOT/"server").glob("*.py"))
-    for skill in ("vesper-dm","vesper-voice","vesper-engine","vesper-route","vesper-roleplay","vesper-dictation"):
+    for skill in ("vesper-dm","vesper-voice","vesper-engine","vesper-route","vesper-roleplay","vesper-dictation","vesper-black-road"):
         folder=ROOT/"skills"/skill
         yield folder/"SKILL.md"
         yield folder/"agents"/"openai.yaml"
@@ -79,7 +82,7 @@ def bundle(output):
 
 
 if __name__=="__main__":
-    cli=argparse.ArgumentParser(description="打包含棋盘和模组的 Three.js 桌主版，不含存档和席位码。")
+    cli=argparse.ArgumentParser(description="打包含棋盘和模组的 Three.js 桌主版，不含存档和本机凭证。")
     cli.add_argument("--out",type=Path,default=ROOT/"dist"/"vesper-web.zip")
     try:
         print(bundle(cli.parse_args().out))

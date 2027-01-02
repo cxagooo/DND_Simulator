@@ -45,8 +45,10 @@ class WebPackage(unittest.TestCase):
                 self.assertTrue(dest.is_relative_to(self.folder) and dest.exists(),f"{file.name} → {ref}")
         for name in ("web/vendor/three.LICENSE","web/assets/detail.json.gz","web/assets/library.json.gz",
                      "server/agent.py","server/commands.py","server/atelier.py","docs/agent.md",
+                     "server/review.py","web/dm.js","web/dm.html","web/dm.css",
                      "skills/vesper-engine/SKILL.md","skills/dnd-dm/SKILL.md",
-                     "client/art/ancestor.png","skills/vesper-dm/SKILL.md","modules/layouts/death_house.json"):
+                     "client/art/ancestor.png","client/art/elaine.png","client/art/meo.png","client/art/giff.png",
+                     "skills/vesper-dm/SKILL.md","modules/layouts/death_house.json"):
             self.assertTrue((self.folder/name).is_file(),name)
         for args in (["dm","validate"],["启动网页.py","--help"]):
             subprocess.run([sys.executable,*args],cwd=self.folder,env=self.env,check=True,

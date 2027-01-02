@@ -21,7 +21,8 @@ class ClientPackage(unittest.TestCase):
                     "/tests/" in p or "/modules/" in p or "/.local/" in p for p in z.namelist()))
             folder=Path(td)/"vesper-player"
             self.assertTrue((folder/"project.godot").exists())
-            self.assertEqual(len(list((folder/"art").glob("*.png"))),4)
+            self.assertEqual({p.stem for p in (folder/"art").glob("*.png")},
+                             {"ancestor","family","rug","faces","elaine","meo","giff"})
             env={k:v for k,v in os.environ.items() if not k.startswith("VESPER_")}
             env.update(XDG_DATA_HOME=td,XDG_CACHE_HOME=td,XDG_CONFIG_HOME=td)
             from server.primitives import RuleError
