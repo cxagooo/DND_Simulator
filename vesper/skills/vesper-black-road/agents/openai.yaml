@@ -1,0 +1,4 @@
+interface:
+  display_name: "黑路 · DM"
+  short_description: "按 DDAL05-02 备团，追踪商队、遭遇和分席线索"
+  default_prompt: "使用 $vesper-black-road 和 $vesper-dm 在暮影桌主持《黑路》。"
