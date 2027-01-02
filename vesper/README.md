@@ -1,4 +1,4 @@
-# 暮影桌 Vesper · 死亡之屋
+# 暮影桌 Vesper · 死亡之屋与黑路
 
 [功能清单和使用说明](docs/quickstart.md) · [玩家操作](docs/player.md) · [主持工具](docs/protocol.md)
 
@@ -6,7 +6,23 @@
 
 ![浏览器中的纹章前厅和彩玻璃门后的红石大厅](preview/web-open.png)
 
-## 开团
+## 人类 DM 与 Codex 协作
+
+远程语音开团可用 `./black-road --tailscale`。把终端显示的 [Tailscale HTTPS 玩家地址](docs/browser.md#tailscale-玩家入口)发给队友，玩家无需安装自签证书。
+
+在大厅选择 **人类 DM + Codex**。网页版桌主点团志顶栏的 **主持台**，Godot 桌主会另开浏览器主持台。也可从终端打印的 DM 专用链接加入，不占玩家席。直接启动用 `./black-road --co-dm` 或 `./run --web --co-dm`。
+
+在主持台按住 **F8** 说话，松开转写，Esc 取消。点 **亲自回复** 可跳过拟稿，选择发言人或全桌，按 Enter 直接发送。全程自己主持可选「本地」或运行 `./black-road --manual`，无需 Codex。
+
+主持台顶栏可切换 **手动审批** 与 **自动批准**。自动批准立即放行待批项，之后自动生成、执行工具并发送回复。手动审批时按 **Enter** 让 Agent 生成，可先输入指示。审阅时留空按 **Enter** 批准，写意见按 **Enter** 退回。空闲时直接输入文字按 **Enter** 私聊主 Agent，有宣告时点「私聊 Agent」。见[使用说明](docs/agent.md#人类-dm-与-codex-协作)和[主持台实机预览](preview/co-dm.png)。
+
+## 黑路 · DDAL05-02
+
+在 `vesper/` 运行 `./black-road` 打开浏览器大厅，或用 `./black-road --godot`。完整冒险从「启程 · 维尔希尔绿洲」开始，其他入口是独立试演。支持七处野外棋盘、分队行程、商队货物与人员清单、坡地量尺和专用主持 Skill。见[黑路开团说明](docs/black-road.md)。
+
+![维尔希尔绿洲](preview/black-road.png)
+
+## 死亡之屋开团
 
 从项目根目录启动浏览器大厅
 
@@ -53,6 +69,12 @@ cd vesper
 4. 想跳过编辑时，按住 **Ctrl** 点地面、开门、拾取或结束回合。近战和法术在选中目标时判断 Ctrl。只发这次动作的文字，保留原有草稿。Ctrl 和 Shift 同时按住时只追加。
 5. 收到 DM 的检定提示后点 **确认投骰**，会立即保存骰面并交给主 DM。也可以说“投”，或在允许使用实体骰时选「报实体骰」。检定的后果由主持决定。
 
+每个角色都有[探索和战斗快捷栏](docs/player.md#角色快捷栏)，会随战斗开始和结束自动切换。按 **X** 手动切页，**1–8** 选常用动作，**9** 看全部动作。[查看快捷栏](preview/shortcuts.png)
+
+按 **B** 打开行囊，点[转移物品](docs/player.md#转移物品)，选好各项数量和接收人。点「确认转移」一次送审。[查看转移画面](preview/transfer.png)
+
+按 **I** 打开[装备与加值](docs/player.md#装备与加值)，点部位试选物件。核对底部清单后，点「确认修改」把整批调整交给主持审核。[查看换装画面](preview/equipment.png)
+
 右键旋转，中键平移，滚轮缩放，H 复位。手机单指旋转、双指缩放和平移。Tab 切换名称，G 切换网格，M 看平面图，点格子也能拟定走位。N 看已走路线。B 打开行囊，D 起草自由投骰，空格起草结束回合，J 看完整团志。查看已有资料和调整视角不发消息。
 
 [四处连通的全景](preview/web-connected.png) · [转角过道](preview/web-passage.png) · [浏览器平面图](preview/web-map.png) · [手机端](preview/web-mobile.png) · [Godot 连通地图](preview/godot-open.png)
@@ -66,7 +88,7 @@ cd vesper
 - 分流 Agent 可处理明确无事的同室步行，扮演 Agent 可接普通对白。跨房、危险、调查、战斗和不确定的情况由主 DM 判断。主持决定能否行动、谁听见、何时需要检定、资源消耗、时间、敌人行动与剧情触发。
 - 棋盘提供位置、距离、参考路线、计数、回合表、命中比较和伤害工具。参考路线画不出也能发言，DM 可以直接摆棋。开门不会自动移动角色或触发遭遇。检定只保留骰面与加值。主 DM 可沿用实骰，分多步写入结果。
 - 缺少表现时，DM 可委托[引擎 Agent](skills/vesper-engine/SKILL.md)在后台制作。造型自动出现在 Godot 和 Three.js 两端。可看[银鸦与缎带动画](preview/agent-raven.mp4)、[守灯人的光蛾动画](preview/agent-moths.mp4)、[Godot 试装](preview/agent-godot.png)、[Godot 光蛾](preview/agent-moths-godot.png)和[狼首甲](preview/agent-wolf.png)。
-- 游戏内的 Codex 会话独立于当前聊天窗口。停服后用原桌名重开可续接主持。历史版本首次升级会从存档重建上下文。桌主用 `./dm -t 桌名 agent` 查看最近使用的技能、工具、续接和制作情况。
+- 游戏内自动主持使用[独立的 Codex 会话目录](docs/agent.md#跑团会话目录)，默认在仓库外的 `~/.local/state/vesper/codex-home/`。停服后用原桌名重开可续接主持，旧桌首次接回时会尝试导入原线程。桌主用 `./dm -t 桌名 agent` 查看最近使用的技能、工具、续接和制作情况。
 
 ### 主持中断了怎么办
 
@@ -76,9 +98,13 @@ cd vesper
 
 ## 多人和存档
 
-同屏用 `--local 2` 至 `--local 4`，按 F2 换人。使用独立设备的同伴可以继续凭码加入，第五人起队伍列表可滚动。不同席位各自保留草稿、行囊、线索和待办。宣告默认只发给本人和 DM。DM 可以指定其他席位看到原话、收到不同描述或看到不同物件。是否同室不决定听众。通过 `./run -t 同行 --bind 你的局域网地址 --invites 2` 邀请同伴。
+默认监听 `0.0.0.0:8274`，玩家可用桌主的局域网或 Tailscale IPv4 地址连接。仅限本机时加 `--bind 127.0.0.1`。请只在可信网络使用，桌主链接和 DM 链接不要发给玩家。
 
-`./run --web -t 同行 --bind 0.0.0.0` 开桌后按 F2 生成独立席位码。朋友用浏览器访问桌主的局域网地址和端口即可加入。也可以用 `./dm -t 同行 invite` 增发席位码，`./dm -t 同行 renew p2` 重置第二席的码。Godot 玩家包可用 `python3 tools/player_pack.py --out dist/新版.zip` 新建。用 `python3 tools/web_pack.py` 生成的网页桌主包包含模组底稿，勿发给玩家。
+玩家用浏览器打开 `http://桌主的局域网或Tailscale地址:8274/`，点击角色即可入桌。已有角色沿用原人物卡。首次选中尚未上桌的角色时会创建人物卡。远程玩家按 F2 可换角色。桌主同屏用 `--local 2` 至 `--local 4`，按 F2 换人。
+
+每个角色各自保留行囊、线索和待办。宣告默认发给该角色和 DM。任何能访问团桌的人都可以选择任一玩家角色，读取该角色的个人记录并代其行动。多人选中同一角色会共享进度。
+
+Godot 玩家包可用 `python3 tools/player_pack.py --out dist/新版.zip` 新建。用 `python3 tools/web_pack.py` 生成的网页桌主包包含模组底稿，勿发给玩家。
 
 每桌存档位于 `.local/桌名/`，也可用 `VESPER_TABLES` 指定根目录。下列文件都只供桌主使用。
 

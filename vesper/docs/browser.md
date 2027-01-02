@@ -15,20 +15,42 @@ python3 run --web
 保持终端运行。桌主链接包含临时的 `#host`，只能在本机使用，请勿转发。没有自动弹窗时，打开终端打印的完整地址。浏览器读取凭证后会清除地址栏片段，在此标签页的会话存储中保留凭证。刷新可以恢复席位。重开服务后请使用新链接。用 Ctrl+C 停服。
 
 - **Codex 主持**需要桌主已登录的 Codex CLI。每桌有独立的长期会话。发言后，本团模组、原书正文、Skill、团志、笔记、人物卡和现场等资料会交给模型服务。主持和后台制作会使用桌主额度。可通过 `--model`、`--effort` 和 `--voice` 指定本次配置，或用 `--book` 和 `--dm-skill` 补充资料。参见[自动主持使用说明](agent.md)。
-- **本地主持**把宣告留在桌主的收件箱，等待桌主或本地 Codex 会话按[主持协议](protocol.md)处理。使用 `python3 dm -t 桌名 inbox` 查看。此模式可以离线开团。普通动作需要主持人回应。
+- **本地主持**支持离线开团。桌主页点「主持台」，可以输入文字或按住 F8 听写，按 Enter 亲自回复玩家。无需启动 Agent。也可用 `python3 dm -t 桌名 inbox` 查看收件箱，按[主持协议](protocol.md)操作棋盘。
+- **人类 DM + Codex** 可在主持台顶栏切换「手动审批」和「自动批准」。桌主页点「主持台」，或使用终端打印的 DM 专用链接。普通玩家直接打开团桌地址选角。见[协作主持](agent.md#人类-dm-与-codex-协作)。
 
 ### 语音输入
 
 浏览器和 Godot 共用桌主的转写服务。操作见[玩家说明](player.md#语音输入)。更新后重启一次桌主程序。点团志顶栏的 **Agent** 打开[推理等级和调用记录](agent.md#宣告分流与调用记录)。切换听写来源不改变主持的推理强度、会话或团志。Codex 听写的录音与文字可由桌主在本次运行中查看，停服即清除。程序不会把录音写入团桌存档。
 
-- Whisper 使用桌主机上的 `faster-whisper` 和本地模型。首次使用时加载，此后复用。环境已配置时直接使用。换电脑时可在桌主目录运行下列命令安装依赖并提前下载模型。也可设置 `VESPER_WHISPER_MODEL` 指向本地 faster-whisper 模型目录。
+- Whisper 使用桌主机上的 `faster-whisper` 和本地模型。首次使用时加载，此后复用。桌主终端显示实际设备和精度。优先使用 CUDA FP16，无兼容显卡时使用 CPU INT8。显卡加载或推理失败时，在剩余时限内用 CPU 重试同一段语音一次，后续复用 CPU 进程。不会改发给 Codex。换电脑时可在桌主目录安装依赖并提前下载模型。也可设置 `VESPER_WHISPER_MODEL` 指向本地 faster-whisper 模型目录。
 - Codex 需要启用 Codex 主持、已登录的 CLI 和支持音频输入的模型。每段录音由独立临时会话转写，只能交付文字。所有席位都可使用，计入桌主额度。转写失败时不会自动换来源。
 
 ```sh
 uv venv --python 3.12 .tools/dictation
-uv pip install --python .tools/dictation "faster-whisper==1.2.1"
+uv pip install --python .tools/dictation "faster-whisper==1.2.1" "ctranslate2==4.9.5"
 uv run --no-project --python .tools/dictation python -c "from faster_whisper.utils import download_model; download_model('large-v3')"
 ```
+
+Linux NVIDIA 桌主机可在上述环境中执行 `uv pip install --python .tools/dictation "nvidia-cublas-cu12==12.6.4.1"`。此组合已在 RTX 5060 Ti 上试过。玩家端无需安装模型或 CUDA。
+
+### Tailscale 玩家入口
+
+桌主和玩家连上同一个 Tailscale 网络。在 `vesper/` 下首次用 `./black-road --tailscale` 或 `./run --web --tailscale` 启动。已有本桌入口时会直接打印玩家地址。普通启动只检查现有配置。HTTP 和自签 HTTPS 保留。
+
+1. 若团桌已在默认端口运行，可另开终端执行 `tailscale serve --bg --https=443 http://127.0.0.1:8274`。Linux 若提示权限不足，只在这条命令前加 `sudo`。使用自定义固定端口时将 8274 换成实际端口。若 443 已分配给其他服务，先用 `tailscale serve status` 核对。
+2. 在终端用 `tailscale serve status` 查看完整的 HTTPS 玩家网址。将该地址发给玩家，保留桌主和 DM 的专用链接。玩家打开网址，选角并允许访问麦克风，即可按 F8 说话。远程代理请求不能使用本机开团和本机 Agent 管理接口。
+3. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) 只向有访问权限的 Tailscale 设备提供服务。首次启用时可能需要网络管理员开通 HTTPS。[证书透明度日志](https://tailscale.com/docs/how-to/set-up-https-certificates)会公开证书对应的完整设备域名。程序不会启用 Funnel。
+4. 后台转发独立于团桌进程，关闭游戏后仍保留。若要把 8274 用于其他服务，先核对当前映射，再用 `tailscale serve --https=443 off` 删除本桌入口。详见[Serve 命令说明](https://tailscale.com/docs/reference/tailscale-cli/serve)。
+
+### 远程麦克风与自签证书
+
+桌主在 `vesper/` 下运行 `python3 -m server.https 桌主的IPv4地址`。使用 Tailscale 时填桌主的 Tailscale IPv4。生成证书需要 OpenSSL。重新启动 `./black-road` 后，终端会显示额外的玩家地址 `https://该地址:8443/`。桌主和人类 DM 原入口继续有效。HTTPS 只在指定 IP 上监听，和原来的 HTTP 8274 共用同一张桌。改端口时生成命令可带 `--port HTTPS端口 --http-port HTTP端口`。仅本机启动时，远程地址不会生效。
+
+1. 只把 `.tools/https/vesper-ca.crt` 通过可信渠道交给玩家。可用 `openssl x509 -in .tools/https/vesper-ca.crt -noout -fingerprint -sha256` 核对指纹。私钥文件 `ca.key` 和 `server.key` 仅保留在桌主机上。
+2. 玩家在自己的设备上信任该根证书。用证书对应的 IP 打开终端显示的 HTTPS 玩家地址，确认浏览器没有证书警告后再允许麦克风。首次切换到新地址时重新点选原角色即可。
+3. 服务器证书有效期一年。到期前用相同 IP 再次运行生成命令，重启团桌即可，原根证书有效期五年。变更 IP 时请移走旧的 `.tools/https`，生成新证书并更新各客户端信任。停用 HTTPS 可移走 `.tools/https/listener.json` 并重启。
+
+未配置证书的设备仍可通过原地址点「上传录音转写」。浏览器把录音转换为单声道 PCM 后交给服务器。只选取可信来源的短录音，结果仅追加到当前草稿。
 
 ### 常用启动方式
 
@@ -43,7 +65,7 @@ uv run --no-project --python .tools/dictation python -c "from faster_whisper.uti
 | 继续上面这张两人桌 | `python3 run --web -t 烛光 --local 2` |
 | 由人类桌主或当前会话接管宣告 | `python3 run --web --manual` |
 | 8274 端口已使用时另选空闲端口 | `python3 run --web --port 0` |
-| 只启动局域网团桌，发两个新席位码 | `python3 run --serve -t 同行 --bind 0.0.0.0 --invites 2` |
+| 只启动团桌服务，供玩家直接选角 | `python3 run --serve -t 同行` |
 
 桌名不存在时 `-t` 会新建该桌。游戏存档由桌主的 Python 服务保存在 `.local/桌名/`，与 Godot 共用。原工程内直接启动网页即可续用已有存档。独立压缩包不含存档。如在另一目录操作，可让环境变量 `VESPER_TABLES` 指向原先存放各桌的父目录。同一桌只开一个主持服务。桌主工具可同时使用。
 
@@ -58,11 +80,19 @@ uv run --no-project --python .tools/dictation python -c "from faster_whisper.uti
 
 ## 多人一起玩
 
-在受信任的局域网中执行 `python3 run --web --bind 0.0.0.0`。桌主用终端里的本机链接开团，按 F2 生成独立席位码。每个人单独拿一枚。同屏可轮换四席，独立设备加入的人数不受同屏四席限制。朋友在电脑或手机上访问 `http://桌主的局域网地址:8274/`，选角色，在发言框粘贴自己的席位码后加入。已有席位码恢复原角色。Godot 客户端也可连接这个地址。
+执行 `python3 run --web` 默认监听所有 IPv4 网卡的 8274 端口。桌主用终端里的本机链接开团。只在本机玩可加 `--bind 127.0.0.1`。
 
-宣告默认只有本人和 DM 能看到。其他席收到原话还是单独叙述，由主持决定。请保管好桌主包、存档与席位码。桌主包包含完整模组和秘密，普通玩家只需地址和自己的码。默认服务只监听本机，局域网模式使用明文 HTTP，请勿将端口直接暴露到公网。F2 适合同屏轮流玩，需要独立隐私时使用各自设备。
+玩家打开 `http://桌主的局域网或Tailscale地址:8274/`，直接点击角色。开局尚未选定时，页面会自动等待。已有角色沿用人物卡和团志。尚未上桌的角色首次被选时创建，重复选择不会增加队员。刷新当前标签页可以继续游玩。玩家按 F2 或点「切换角色」可换角色。桌主按 F2 切换本地同屏席位。
+
+只分享端口后以 `/` 结尾的玩家地址。不要分享 `#host`、`#dm` 链接、桌主包或存档。能访问团桌的人可以自由选择任意玩家角色，读取该角色收到的个人信息并代其行动。团桌使用明文 HTTP，请只在可信网络内使用，勿直接暴露到公网。
+
+如果一直显示「正在布置团桌」，十秒后可以点「重新加载」。模型库下载失败时会立即显示重试入口。头像、画像和地毯不影响入桌。选角后可以根据「正在确认角色」或「正在同步场景」区分卡在哪一步。
+
+「等待重连」表示玩家网页连续两次同步或提交遇到临时故障。网页在场景数据持续到达时会继续接收，连续 9.5 秒没有进度才会因超时中止这一请求。出现「核对中」时保留当前标签页，等待原请求重试，避免手动重复发送或再次投骰。网页刷新会丢失尚未发送的草稿和本页正在核对的请求编号。
 
 ## 主持工具和技术说明
+
+浏览器支持 WebP 时会收到压缩版插图和头像。更新 `client/art/` 下的 PNG 原图后，在源码目录 `vesper/` 执行 `sh tools/web_art.sh` 可用 FFmpeg 重新生成网页资源。正常开团和使用发布包不需要 FFmpeg。
 
 房间坐标与原存档一致。地图使用同一层上的固定原点和门轴，显示当前席位能看到的连接与物件。前端只向服务器提交文字、已授权的检定确认和只读查询。模型与地图在 Three.js 中由浏览器渲染。完整团志、资源、席位授权和主持工具共用一个服务。直接双击 HTML 或只开静态文件服务无法运行团桌。
 
@@ -77,7 +107,7 @@ python3 dm -t 烛光 frame p1 --renderer web --mode board --grid --out .local/�
 ### 源码目录下的验证与打包
 
 - `./check --web --full` 使用临时桌、测试主持、Chromium、Node.js 和 Playwright，测试宣告、检定重试、多人、全部房间与模型、手机和主持快照。验证不调用外部模型。
-- `python3 tools/mixed.py` 另加一个 Godot 客户端，验证同桌开门、跟随同伴进入大厅、关门和最终站位。两人共用临时团桌，各自使用独立的席位码。
+- `python3 tools/mixed.py` 另加一个 Godot 客户端，验证同桌开门、跟随同伴进入大厅、关门和最终站位。两人共用临时团桌，分别使用两个角色。
 - `python3 tools/miniatures.py` 在开发时用 Godot 重新导出静态模型。更改造型后运行。普通玩家无需执行。
 - `python3 tools/web_pack.py --out dist/vesper-web.zip` 用文件清单打包。输出文件须尚未存在。
 - 服务只提供清单中的脚本和公开资源。近看专用模型按席位向 `/relief` 申请，调用方不能指定文件名或任选细节。桌主大厅单独验证本机来源和临时密钥。
